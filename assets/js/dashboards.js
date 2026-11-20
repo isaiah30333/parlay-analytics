@@ -688,8 +688,10 @@
     parlay() {
       let s = null;
       try { s = JSON.parse(store.get("parlay-analytics:v2")); } catch (_) {}
-      const legs = s?.legs || [];
-      if (!legs.length) return `<div class="pad"><p class="muted small">Your slip is empty.</p><a class="btn btn-sm" href="index.html">Build a parlay</a></div>`;
+      // the open slip (saves hold several slips; older saves held one)
+      const sl = Array.isArray(s?.slips) ? s.slips.find((x) => x.id === s.active) || s.slips[0] : s;
+      const legs = sl?.legs || [];
+      if (!legs.length) return `<div class="pad"><p class="muted small">${esc(sl?.name || "Your slip")} is empty.</p><a class="btn btn-sm" href="index.html">Build a parlay</a></div>`;
       const fam = (l) => FAMILIES[(window.sportByKey(l.sport) || {}).family];
       const txt = (l) => {
         const ou = `${l.side === "under" ? "Under" : "Over"} ${l.line}`;
@@ -712,8 +714,8 @@
       const allOdds = legs.every((l) => l.odds != null);
       const dec = allOdds ? legs.reduce((a, l) => a * toDec(l.odds), 1) : null;
       const am = dec ? (dec >= 2 ? Math.round((dec - 1) * 100) : Math.round(-100 / (dec - 1))) : null;
-      const stake = Number(s.stake) || 10;
-      return `<ul class="leg-list">${legs.map((l) => `<li><span class="tag">${esc(l.sportLabel || "")}</span><span class="ll-main">${esc(txt(l))}</span><span class="muted small">${esc(l.matchup || "")}</span>${l.odds != null ? `<span class="mono">${esc(fmtOdds(l.odds))}</span>` : ""}</li>`).join("")}</ul>
+      const stake = Number(sl.stake) || 10;
+      return `${sl?.name ? `<p class="viz-note top">${esc(sl.name)}${s.slips?.length > 1 ? ` · ${s.slips.length} slips saved` : ""}</p>` : ""}<ul class="leg-list">${legs.map((l) => `<li><span class="tag">${esc(l.sportLabel || "")}</span><span class="ll-main">${esc(txt(l))}</span><span class="muted small">${esc(l.matchup || "")}</span>${l.odds != null ? `<span class="mono">${esc(fmtOdds(l.odds))}</span>` : ""}</li>`).join("")}</ul>
         <div class="ll-foot"><span>${legs.length} legs${am != null ? ` · <b class="mono">${fmtOdds(am)}</b> · $${stake} pays <b class="mono">$${(stake * dec).toFixed(2)}</b>` : ""}</span><a class="link-btn" href="index.html">Track live →</a></div>`;
     },
 

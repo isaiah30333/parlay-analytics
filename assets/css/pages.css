@@ -90,8 +90,7 @@ input[type="date"].input { color-scheme: inherit; }
 .txt-live { color: var(--live); font-weight: 600; }
 
 /* ---------- build: board + slip ---------- */
-.build { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
-@media (max-width: 960px) { .build { grid-template-columns: 1fr; } }
+.build { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
 
 .board-controls { display: grid; gap: 12px; margin-bottom: 16px; }
 .sport-tabs { justify-self: start; }
@@ -159,8 +158,7 @@ input[type="date"].input { color-scheme: inherit; }
 .editor-btns { display: flex; gap: 8px; margin-left: auto; }
 
 /* slip */
-.slip { position: sticky; top: calc(var(--header-h) + 16px); padding: 18px; display: grid; gap: 10px; }
-@media (max-width: 960px) { .slip { position: static; } }
+.slip { padding: 20px; display: grid; gap: 12px; scroll-margin-top: calc(var(--header-h) + 16px); }
 .slip-head { display: flex; justify-content: space-between; align-items: baseline; }
 .slip-head h3 { margin: 0; }
 .slip-empty { margin: 0; }
@@ -179,7 +177,9 @@ input[type="date"].input { color-scheme: inherit; }
   justify-content: space-between; align-items: center; padding: 14px 20px; border-radius: 999px;
   border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 600; box-shadow: var(--shadow-lg); cursor: pointer;
 }
-@media (max-width: 960px) { .slip-bar:not([hidden]) { display: flex; } }
+.slip-bar:not([hidden]) { display: flex; }
+@media (min-width: 761px) { .slip-bar { left: 50%; right: auto; transform: translateX(-50%); width: min(460px, calc(100% - 32px)); } }
+.slip-visible .slip-bar { display: none !important; }
 
 /* ---------- track ---------- */
 .summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; border-left: 4px solid var(--border-strong); }
@@ -504,3 +504,35 @@ input[type="date"].input { color-scheme: inherit; }
 .icon-btn:disabled { opacity: .35; cursor: not-allowed; }
 .empty-board { display: grid; justify-items: start; gap: 8px; }
 .empty-board p { margin: 0; }
+
+/* ---------- multiple slips ---------- */
+.slip-head { flex-wrap: wrap; gap: 8px; }
+.slip-manage { display: flex; gap: 14px; }
+.danger-link { color: var(--down); }
+.slip-tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.slip-tab {
+  display: inline-flex; align-items: center; gap: 8px; padding: 7px 8px 7px 14px; border-radius: 999px;
+  border: 1px solid var(--border-strong); background: var(--surface); font-size: .88rem; cursor: pointer; color: var(--text-muted);
+}
+.slip-tab .cnt { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--bg-subtle); border: 1px solid var(--border); font-family: var(--font-mono); font-size: .72rem; text-align: center; }
+.slip-tab:hover { border-color: var(--accent); }
+.slip-tab[aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.slip-tab[aria-selected="true"] .cnt { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.slip-add {
+  width: 36px; height: 36px; border-radius: 50%; border: 1px dashed var(--accent); background: none; color: var(--accent);
+  font-size: 1.25rem; line-height: 1; cursor: pointer; transition: background .15s, transform .15s;
+}
+.slip-add:hover { background: var(--accent-soft); transform: scale(1.06); }
+.slip-legs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); column-gap: 24px; }
+.slip-foot { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: center; column-gap: 24px; }
+.slip-foot .slip-line { justify-content: flex-start; gap: 12px; }
+.slip-btns { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.slip-btns .slip-go { margin: 0; }
+.slip-note { grid-column: 1 / -1; margin: 0; }
+@media (max-width: 760px) {
+  .slip-foot { grid-template-columns: 1fr; }
+  .slip-foot .slip-line { justify-content: space-between; }
+  .slip-btns { justify-content: stretch; flex-direction: column; }
+  .slip-btns .btn { width: 100%; justify-content: center; }
+}
+.track-slips { margin-bottom: 14px; }

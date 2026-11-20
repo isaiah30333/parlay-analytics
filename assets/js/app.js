@@ -91,17 +91,48 @@
     search: "",
   };
 
+  // Saved shape: { slips: [{ id, name, legs, stake }], active }. Older saves held one slip
+  // ({ legs, stake }) and become "Slip 1". state.legs / state.stake always mean the open slip.
   function loadState() {
     let s = null;
-    const m = location.hash.match(/^#p=(.+)$/);
-    if (m) { try { s = JSON.parse(decodeURIComponent(escape(atob(m[1])))); } catch (_) {} }
-    if (!s) { try { s = JSON.parse(store.get(STORE)); } catch (_) {} }
+    try { s = JSON.parse(store.get(STORE)); } catch (_) {}
     if (!s) { try { s = JSON.parse(store.get("parlay-analytics:v1")); } catch (_) {} }
     if (Array.isArray(s)) s = { legs: s };
     if (!s || typeof s !== "object") s = {};
-    s.legs = (Array.isArray(s.legs) ? s.legs : []).map(migrate).filter(Boolean);
-    s.stake = Number(s.stake) > 0 ? Number(s.stake) : 10;
+    const clean = (sl, i) => ({
+      id: sl.id || uid(), name: String(sl.name || `Slip ${i + 1}`).slice(0, 30),
+      legs: (Array.isArray(sl.legs) ? sl.legs : []).map(migrate).filter(Boolean),
+      stake: Number(sl.stake) > 0 ? Number(sl.stake) : 10,
+    });
+    const slips = (Array.isArray(s.slips) ? s.slips : [{ name: "Slip 1", legs: s.legs || [], stake: s.stake }]).map(clean);
+    if (!slips.length) slips.push(clean({}, 0));
+    const out = { slips, active: slips.some((x) => x.id === s.active) ? s.active : slips[0].id };
+    // a shared link (#p=...) adds its slip as a new tab instead of replacing yours
+    const m = location.hash.match(/^#p=(.+)$/);
+    if (m) {
+      try {
+        let sh = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+        if (Array.isArray(sh)) sh = { legs: sh };
+        const sl = clean({ ...sh, id: null, name: sh.name || "Shared slip" }, slips.length);
+        if (sl.legs.length) { out.slips.push(sl); out.active = sl.id; }
+      } catch (_) {}
+    }
+    return wireSlips(out);
+  }
+  function wireSlips(s) {
+    const cur = () => s.slips.find((x) => x.id === s.active) || s.slips[0];
+    Object.defineProperty(s, "slip", { get: cur, enumerable: false });
+    Object.defineProperty(s, "legs", { get: () => cur().legs, set: (v) => { cur().legs = v; }, enumerable: false });
+    Object.defineProperty(s, "stake", { get: () => cur().stake, set: (v) => { cur().stake = v; }, enumerable: false });
     return s;
+  }
+  function newSlip() {
+    const used = state.slips.map((x) => Number((x.name.match(/^Slip (\d+)$/) || [])[1]) || 0);
+    const sl = { id: uid(), name: `Slip ${Math.max(0, ...used) + 1}`, legs: [], stake: state.stake || 10 };
+    state.slips.push(sl);
+    state.active = sl.id;
+    save();
+    return sl;
   }
   // v1 legs were NBA-only and used `type` instead of `market`
   function migrate(l) {
@@ -1074,7 +1105,8 @@
     state.legs.push(leg);
     save();
     board.draft = null;
-    toast(`Added: ${slipTitle(leg)}`);
+    toast(`Added to ${state.slip.name}: ${slipTitle(leg)}`);
+    renderBoardList();   // close the bet form
     renderAll();
     refresh();
   }
@@ -1085,6 +1117,15 @@
     if (!counted.length || counted.some((l) => l.odds == null)) return null;
     const dec = counted.reduce((p, l) => p * toDec(l.odds), 1);
     return { dec, am: toAm(dec) };
+  }
+
+  // slip tabs (Slip 1, Slip 2, … and +), shared by Build and Track
+  function slipTabsHTML() {
+    return `<div class="slip-tabs" role="tablist" aria-label="Slips">
+      ${state.slips.map((sl) => `<button type="button" role="tab" class="slip-tab" data-slip="${sl.id}" aria-selected="${sl.id === state.active}">
+        ${esc(sl.name)}<span class="cnt">${sl.legs.length}</span></button>`).join("")}
+      <button type="button" class="slip-add" data-slip-add title="New slip" aria-label="New slip">+</button>
+    </div>`;
   }
 
   function renderSlip() {
@@ -1105,25 +1146,35 @@
         </div>`;
     }).join("");
     el.innerHTML = `
-      <div class="slip-head"><h3>Your slip</h3><span class="muted small">${legs.length} ${legs.length === 1 ? "leg" : "legs"}</span></div>
-      ${legs.length ? rows : `<p class="muted small slip-empty">Pick a sport, then tap a line to add it. Moneylines, spreads, totals and player props all go here.</p>`}
+      <div class="slip-head">
+        <h3>Your slips</h3>
+        <div class="slip-manage">
+          <button type="button" class="link-btn" data-slip-rename>Rename</button>
+          <button type="button" class="link-btn danger-link" data-slip-del>Delete slip</button>
+        </div>
+      </div>
+      ${slipTabsHTML()}
+      ${legs.length ? `<div class="slip-legs">${rows}</div>` : `<p class="muted small slip-empty">${esc(state.slip.name)} is empty. Tap a line above to add it. Every leg goes into the slip that's open here; use + to start another slip.</p>`}
       ${legs.length ? `
       <div class="slip-foot">
         <div class="slip-line"><span>Parlay odds</span><b class="mono">${c ? fmtOdds(c.am) : "—"}</b></div>
         <label class="slip-line"><span>Stake</span><input id="stakeIn" class="input stake" value="${state.stake}" inputmode="decimal" aria-label="Stake"></label>
         <div class="slip-line"><span>Pays</span><b class="mono">${c ? money(state.stake * c.dec) : "—"}</b></div>
-        ${c ? "" : `<p class="muted small">Add odds to every leg to see the payout.</p>`}
-        <button type="button" class="btn slip-go" data-view="track">Track live</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="clearBtn">Clear slip</button>
+        <div class="slip-btns">
+          <button type="button" class="btn slip-go" data-view="track">Track ${esc(state.slip.name)}</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="clearBtn">Clear slip</button>
+        </div>
+        ${c ? "" : `<p class="muted small slip-note">Add odds to every leg to see the payout.</p>`}
       </div>` : ""}`;
     const bar = $("#slipBar");
-    bar.hidden = !legs.length || view !== "build";
-    bar.innerHTML = `<span>Slip · ${legs.length} ${legs.length === 1 ? "leg" : "legs"}${c ? " · " + fmtOdds(c.am) : ""}</span><span aria-hidden="true">↓</span>`;
+    bar.hidden = view !== "build" || !state.slips.some((x) => x.legs.length);
+    bar.innerHTML = `<span>${esc(state.slip.name)} · ${legs.length} ${legs.length === 1 ? "leg" : "legs"}${c ? " · " + fmtOdds(c.am) : ""}</span><span aria-hidden="true">↓</span>`;
   }
 
   // ========================================================== RENDER: track
   function renderTrack() {
     const legs = state.legs;
+    $("#trackSlips").innerHTML = slipTabsHTML();
     $("#trackEmpty").hidden = legs.length > 0;
     const results = legs.map((l) => grade(l, games[gameKey(l)]));
     $("#legs").innerHTML = legs.map((l, i) => legCard(l, games[gameKey(l)], results[i])).join("");
@@ -1869,6 +1920,29 @@
       board.date = ymdLocal(d) < ymdLocal() ? ymdLocal() : ymdLocal(d);   // never before today
       return loadBoard();
     }
+    if (t.dataset.slip) {
+      if (t.dataset.slip === state.active) return;
+      state.active = t.dataset.slip; save(); renderAll(); refresh();
+      return;
+    }
+    if (t.hasAttribute("data-slip-add")) {
+      const sl = newSlip(); renderAll(); schedule();
+      toast(`${sl.name} started. New legs go here.`);
+      return;
+    }
+    if (t.hasAttribute("data-slip-rename")) {
+      const n = prompt("Name this slip:", state.slip.name);
+      if (n && n.trim()) { state.slip.name = n.trim().slice(0, 30); save(); renderAll(); }
+      return;
+    }
+    if (t.hasAttribute("data-slip-del")) {
+      if (state.slips.length === 1) { if (state.legs.length && confirm("Clear every leg from this slip?")) { state.legs = []; save(); renderAll(); } return; }
+      if (!confirm(`Delete ${state.slip.name}${state.legs.length ? ` and its ${state.legs.length} legs` : ""}?`)) return;
+      state.slips = state.slips.filter((x) => x.id !== state.active);
+      state.active = state.slips[0].id;
+      save(); renderAll(); refresh();
+      return;
+    }
     if (t.dataset.remove) {
       state.legs = state.legs.filter((l) => l.id !== t.dataset.remove);
       save(); renderAll(); schedule();
@@ -1966,7 +2040,7 @@
   });
 
   async function share() {
-    const code = btoa(unescape(encodeURIComponent(JSON.stringify({ legs: state.legs, stake: state.stake }))));
+    const code = btoa(unescape(encodeURIComponent(JSON.stringify({ name: state.slip.name, legs: state.legs, stake: state.stake }))));
     const url = `${location.origin}${location.pathname}#p=${code}`;
     try { await navigator.clipboard.writeText(url); toast("Link copied. Anyone with it sees this slip."); }
     catch (_) { prompt("Copy this link:", url); }
@@ -1974,6 +2048,10 @@
 
   // ================================================================= start
   if (location.hash.startsWith("#p=")) save();
+  // hide the "jump to slip" bar while the slip itself is on screen
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([e]) => document.body.classList.toggle("slip-visible", e.isIntersecting), { threshold: 0.1 }).observe($("#slip"));
+  }
   routeFromHash();
   renderAll();
   if (state.legs.length) refresh();
