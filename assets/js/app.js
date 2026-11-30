@@ -2342,6 +2342,52 @@
       ${ic.err ? "" : `<aside class="inj-col card"><h3 class="conf-name">Injuries</h3>${injs}</aside>`}</div>`;
   }
 
+  // ================================================================ GUIDE
+  // The steps at the top of the page. Each card opens the tab for that step; steps get a
+  // check once you've done them (legs on a slip, or the tab visited this session).
+  const visited = new Set();
+  const GUIDE = [
+    { n: 1, title: "Build a practice slip", text: "Pick a sport, then tap the lines and player props you like. Nothing is placed.", view: "build" },
+    { n: 2, title: "Check the odds", text: "See your price next to the market: where each line opened and how it's moved.", view: "track" },
+    { n: 3, title: "Read the news", text: "Headlines for the league, with stories about your players and teams flagged.", view: "news" },
+    { n: 4, title: "Check who's playing", text: "Injury report with impact ratings. Watch for key players out on either side.", view: "news", scroll: ".inj-col" },
+    { n: 5, title: "Look at recent form", text: "Team results and every player's last 10 games against your line.", view: "teams" },
+    { n: 6, title: "Track it live", text: "Follow every leg: the score, the clock, minutes and stats as they happen.", view: "track" },
+  ];
+  function guideDone(st) {
+    if (st.n === 1) return allLegs().length > 0;
+    if (st.n === 2) return visited.has("track") && allLegs().some((l) => l.odds != null);
+    if (st.n === 6) return visited.has("track") && Object.values(games).some((g) => g.state !== "pre");
+    return visited.has(st.view);
+  }
+  function renderGuide() {
+    visited.add(view);
+    const el = $("#guide");
+    const hidden = store.get("pa-guide") === "hidden";
+    el.hidden = hidden;
+    $("#guideShow").hidden = !hidden;
+    if (hidden) return;
+    el.innerHTML = `
+      <div class="guide-head"><h2>How to use it</h2><button type="button" class="link-btn" data-guide-hide>Hide guide</button></div>
+      <ol class="guide-steps">
+        ${GUIDE.map((st) => {
+          const done = guideDone(st);
+          const here = view === st.view;
+          return `<li><button type="button" class="g-step ${here ? "is-here" : ""} ${done ? "is-done" : ""}" data-guide="${st.n}">
+            <span class="g-num" aria-hidden="true">${done ? "✓" : st.n}</span>
+            <span class="g-title">${esc(st.title)}</span>
+            <span class="g-text">${esc(st.text)}</span>
+          </button></li>`;
+        }).join("")}
+        <li class="g-final">
+          <span class="g-num" aria-hidden="true">★</span>
+          <span class="g-title">Bet smarter</span>
+          <span class="g-text">Place it with your sportsbook knowing the whole picture. Set a budget and stick to it.</span>
+          <span class="g-help">Gambling problem? Call 1-800-GAMBLER.</span>
+        </li>
+      </ol>`;
+  }
+
   // ============================================================ RENDER: all
   function renderAll() {
     $$("[data-view-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.viewTab === view)));
@@ -2354,6 +2400,7 @@
     $("#shareBtn").hidden = view !== "build" || !state.legs.length;
     renderSlip();
     renderTrack();
+    renderGuide();
     const anyLive = Object.values(games).some((g) => g.state === "in");
     const pill = $("#livePill");
     pill.dataset.state = anyLive ? "live" : "";
@@ -2385,6 +2432,18 @@
     const t = e.target.closest("button, [data-act]");
     if (!t) return;
     if (t.dataset.viewTab || t.dataset.view) return setView(t.dataset.viewTab || t.dataset.view);
+    if (t.dataset.guide) {
+      const st = GUIDE.find((x) => String(x.n) === t.dataset.guide);
+      setView(st.view);
+      setTimeout(() => {
+        const target = st.scroll && $(st.scroll);
+        (target || $(".guide")).scrollIntoView({ behavior: "smooth", block: "start" });
+        if (target) { target.classList.add("flash"); setTimeout(() => target.classList.remove("flash"), 1600); }
+      }, st.scroll ? 400 : 0);
+      return;
+    }
+    if (t.hasAttribute("data-guide-hide")) { store.set("pa-guide", "hidden"); return renderGuide(); }
+    if (t.id === "guideShow") { store.set("pa-guide", ""); renderGuide(); return $(".guide").scrollIntoView({ behavior: "smooth" }); }
     if (t.dataset.teamLink) {
       const [sk, path, id] = t.dataset.teamLink.split("|");
       const sp = window.sportByKey(sk);

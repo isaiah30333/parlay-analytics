@@ -7,11 +7,11 @@
   <meta name="description" content="Build your parlay like you would on a sportsbook, then track every leg live: scores, clocks, minutes and box score stats across NFL, NBA, college, MLB, NHL, soccer, UFC, tennis, golf and racing.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="assets/css/base.css?v=12">
-  <link rel="stylesheet" href="assets/css/drawer.css?v=12">
-  <link rel="stylesheet" href="assets/css/pages.css?v=12">
-  <script src="assets/js/config.js?v=12"></script>
-  <script src="assets/js/site.js?v=12"></script>
+  <link rel="stylesheet" href="assets/css/base.css?v=13">
+  <link rel="stylesheet" href="assets/css/drawer.css?v=13">
+  <link rel="stylesheet" href="assets/css/pages.css?v=13">
+  <script src="assets/js/config.js?v=13"></script>
+  <script src="assets/js/site.js?v=13"></script>
 </head>
 <body>
   <header class="site-header" id="site-header"></header>
@@ -19,8 +19,8 @@
   <main class="container page">
     <div class="page-head reveal">
       <p class="eyebrow">Parlay Analytics</p>
-      <h1 class="h-page">Every leg, one screen.</h1>
-      <p class="muted">Build your parlay the way you'd place it. Then follow the score, the clock and the box score for every leg without switching apps.</p>
+      <h1 class="h-page">Research it. Then bet it.</h1>
+      <p class="muted">Build a practice parlay, then check the odds, the news, who's playing and recent form before you place it with your sportsbook. Nothing is bet here.</p>
       <div class="head-row">
         <div class="seg" role="tablist" aria-label="View">
           <button type="button" role="tab" data-view-tab="build" aria-selected="true">Build</button>
@@ -30,6 +30,7 @@
         </div>
         <span class="live-pill" id="livePill"><span class="live-dot"></span><span id="liveText">No legs yet</span></span>
         <div class="head-btns">
+          <button type="button" class="btn btn-ghost btn-sm" id="guideShow" hidden>How it works</button>
           <button type="button" class="btn btn-ghost btn-sm" id="refreshBtn">Refresh</button>
           <button type="button" class="btn btn-ghost btn-sm" id="shareBtn" hidden>Share</button>
         </div>
@@ -37,6 +38,7 @@
     </div>
 
     <div class="sheet sheet--page">
+      <section class="guide" id="guide" aria-label="How to use Parlay Analytics"></section>
       <section id="buildView" class="build" aria-label="Build your parlay">
         <p class="adding-to" id="addingTo"></p>
         <div id="board" class="board"></div>
@@ -63,7 +65,7 @@
 
   <footer class="site-footer" id="site-footer"></footer>
 
-  <script src="assets/js/sports.js?v=12"></script>
-  <script src="assets/js/app.js?v=12"></script>
+  <script src="assets/js/sports.js?v=13"></script>
+  <script src="assets/js/app.js?v=13"></script>
 </body>
 </html>
