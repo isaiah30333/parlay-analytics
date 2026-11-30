@@ -1312,6 +1312,19 @@
       <button type="button" class="btn btn-ghost btn-sm danger-link" data-remove="${id}">Remove</button></div></div>`;
   }
 
+  // team legs: flag high-impact injuries on either side (they move the result)
+  function keyAbsences(leg) {
+    if (leg.kind !== "team" || leg.market === "prop") return "";
+    const idx = injuriesFor(leg.path);
+    if (!idx) return "";
+    const bits = (leg.teams || []).map((t) => {
+      const team = idx.teams.find((x) => x.id === String(t.id));
+      const highs = (team?.list || []).filter((it) => injImpact(it, leg.path)?.level === "high");
+      return highs.length ? `${t.abbr}: ${highs.map((h) => h.name.split(" ").slice(-1)[0]).join(", ")}` : "";
+    }).filter(Boolean);
+    return bits.length ? ` <span class="imp imp-high" title="High-impact injuries in this game"><i class="imp-bars" aria-hidden="true"><b></b><b></b><b></b></i>Key out · ${esc(bits.join(" · "))}</span>` : "";
+  }
+
   function legRowHTML(sl, leg, res) {
     const g = games[gameKey(leg)];
     const open = !!ui.open[leg.id];
@@ -1323,7 +1336,7 @@
       <button type="button" class="tk-row" data-toggle-leg="${esc(leg.id)}" aria-expanded="${open}">
         <span class="tk-dot" aria-hidden="true"></span>
         <span class="tk-main">
-          <span class="tk-pick">${esc(slipTitle(leg))}${inj ? ` <span class="pill ${injClass(inj.status)}" title="${esc(inj.short)}">${esc(inj.status)}</span>` : ""}</span>
+          <span class="tk-pick">${esc(slipTitle(leg))}${inj ? ` <span class="pill ${injClass(inj.status)}" title="${esc(inj.short)}">${esc(inj.status)}</span>` : ""}${keyAbsences(leg)}</span>
           <span class="tk-sub">${esc(leg.sportLabel || "")} · ${esc(leg.matchup || "")}</span>
           <span class="tk-mini">${esc(legMini(leg, g, res))}</span>${bar}
         </span>
@@ -2103,10 +2116,125 @@
     }));
     return out;
   }
-  const injRow = (it, extra = "") => `
+  // ---- injury impact: how much the player matters (season role) x how likely he is to miss
+  // Role comes from the team's season stats (one request per team, fetched a few at a time).
+  const roleQueue = [];
+  let roleActive = 0;
+  function loadQ(url) {
+    if (cache[url]) return cache[url];
+    const c = (cache[url] = {});
+    c.p = new Promise((res, rej) => {
+      roleQueue.push(() => getJSON(url).then((d) => { c.data = d; res(d); }, (e) => { c.err = true; rej(e); })
+        .finally(() => { roleActive--; pumpRoles(); rolesChanged(); }));
+      pumpRoles();
+    });
+    c.p.catch(() => {});
+    return c;
+  }
+  function pumpRoles() { while (roleActive < 4 && roleQueue.length) { roleActive++; roleQueue.shift()(); } }
+  let roleT;
+  function rolesChanged() {   // redraw whatever shows injuries, once per burst of loads
+    clearTimeout(roleT);
+    roleT = setTimeout(() => {
+      if (view === "news") { const col = $(".inj-col"); const top = col?.scrollTop || 0; renderNews(); const c2 = $(".inj-col"); if (c2) c2.scrollTop = top; }
+      else if (view === "teams") renderTeams();
+      else if (view === "track") renderTrack();
+    }, 250);
+  }
+  const roleCache = {};
+  // playerId -> { tier: 3 key | 2 rotation | 1 depth, reason }
+  function rolesFor(path, teamId) {
+    const sp = SPORTS.find((x) => x.path === path || x.leagues?.some((l) => l.path === path));
+    const fam = sp && FAMILIES[sp.family];
+    if (!fam || fam === FAMILIES.soccer || !teamId) return null;          // no team stats feed for soccer
+    const c = loadQ(urls.teamStats(path, teamId));
+    if (!c.data) return c.err ? {} : null;
+    const key = path + "|" + teamId;
+    return (roleCache[key] ||= computeRoles(teamStatsMap(c.data), fam));
+  }
+  function computeRoles(m, fam) {
+    const ids = Object.keys(m);
+    const rank = (cat, k, low) => {
+      const arr = ids.map((id) => [id, num0(m[id][cat]?.[k])]).filter(([, v]) => v > 0).sort((a, b) => (low ? a[1] - b[1] : b[1] - a[1]));
+      const r = {};
+      arr.forEach(([id, v], i) => (r[id] = { rank: i + 1, v }));
+      return r;
+    };
+    const out = {};
+    const set = (id, tier, reason) => { if (!out[id] || out[id].tier < tier) out[id] = { tier, reason }; };
+    const f1 = (v) => (Math.round(v * 10) / 10).toString();
+    const big = (v) => Math.round(v).toLocaleString();
+    if (fam === FAMILIES.basketball) {
+      const pts = rank("game", "avgPoints"), min = rank("game", "avgMinutes"), reb = rank("game", "avgRebounds"), ast = rank("game", "avgAssists");
+      ids.forEach((id) => {
+        const p = pts[id], mi = min[id];
+        if (p?.rank === 1) set(id, 3, `Leads the team in scoring (${f1(p.v)} pts)`);
+        else if (p?.rank <= 3) set(id, 3, `#${p.rank} scorer on the team (${f1(p.v)} pts)`);
+        else if (mi?.v >= 28) set(id, 3, `Plays big minutes (${f1(mi.v)} a game)`);
+        if (reb[id]?.rank === 1) set(id, 2, `Leads the team in rebounds (${f1(reb[id].v)})`);
+        if (ast[id]?.rank === 1) set(id, 2, `Leads the team in assists (${f1(ast[id].v)})`);
+        if (mi?.v >= 18 || p?.rank <= 6) set(id, 2, `Rotation player (${f1(mi?.v || 0)} min, ${f1(p?.v || 0)} pts)`);
+        if (mi) set(id, 1, `Bench minutes (${f1(mi.v)} a game)`);
+      });
+    } else if (fam === FAMILIES.football) {
+      const pass = rank("passing", "passingYards"), rush = rank("rushing", "rushingYards"), rec = rank("receiving", "receivingYards");
+      const tkl = rank("defensive", "totalTackles"), sck = rank("defensive", "sacks"), kick = rank("kicking", "totalKickingPoints");
+      ids.forEach((id) => {
+        if (pass[id]?.rank === 1) set(id, 3, `Starting QB (${big(pass[id].v)} pass yds)`);
+        if (rush[id]?.rank === 1) set(id, 3, `Lead rusher (${big(rush[id].v)} yds)`);
+        else if (rush[id]?.rank === 2) set(id, 2, `#2 rusher (${big(rush[id].v)} yds)`);
+        if (rec[id]?.rank <= 2) set(id, 3, `#${rec[id].rank} receiver (${big(rec[id].v)} yds)`);
+        else if (rec[id]?.rank <= 4) set(id, 2, `#${rec[id].rank} receiver (${big(rec[id].v)} yds)`);
+        if (sck[id]?.rank === 1 && sck[id].v >= 3) set(id, 3, `Leads the team in sacks (${f1(sck[id].v)})`);
+        if (tkl[id]?.rank <= 3) set(id, 2, `Top-3 tackler (${big(tkl[id].v)})`);
+        if (kick[id]?.rank === 1) set(id, 2, "Starting kicker");
+        if (pass[id] || rush[id] || rec[id] || tkl[id]) set(id, 1, "Depth / role player");
+      });
+    } else if (fam === FAMILIES.hockey) {
+      const pts = rank("team", "points"), gk = rank("goalkeeping", "games");
+      ids.forEach((id) => {
+        if (gk[id]?.rank === 1) set(id, 3, `Starting goalie (${big(gk[id].v)} games)`);
+        else if (gk[id]) set(id, 2, "Backup goalie");
+        if (pts[id]?.rank <= 3) set(id, 3, `#${pts[id].rank} in team scoring (${big(pts[id].v)} pts)`);
+        else if (pts[id]?.rank <= 9) set(id, 2, `Top-9 scorer (${big(pts[id].v)} pts)`);
+        else if (pts[id]) set(id, 1, "Depth skater");
+      });
+    } else if (fam === FAMILIES.baseball) {
+      const pa = rank("batting", "plateAppearances"), hr = rank("batting", "homeRuns"), inn = rank("pitching", "innings"), sv = rank("pitching", "saves");
+      ids.forEach((id) => {
+        if (inn[id]?.rank <= 3) set(id, 3, `Top-3 starter by innings (${f1(inn[id].v)} IP)`);
+        else if (inn[id]?.rank <= 6) set(id, 2, `Rotation / bulk arm (${f1(inn[id].v)} IP)`);
+        if (sv[id]?.rank === 1 && sv[id].v >= 5) set(id, 2, `Closer (${big(sv[id].v)} saves)`);
+        if (hr[id]?.rank <= 3 || pa[id]?.rank <= 3) set(id, 3, `Core bat (${big(hr[id]?.v || 0)} HR)`);
+        else if (pa[id]?.rank <= 9) set(id, 2, "Everyday lineup player");
+        if (pa[id] || inn[id]) set(id, 1, "Bench / depth");
+      });
+    }
+    return out;
+  }
+  const missOdds = (st) => (/out|injured reserve|suspen/i.test(st) ? 1 : /doubt/i.test(st) ? 0.75 : /question/i.test(st) ? 0.5 : /day-to-day/i.test(st) ? 0.4 : /probable/i.test(st) ? 0.15 : 0.3);
+  // overall impact on the game: role tier x chance he misses
+  function impactOf(it, role) {
+    if (!role) return null;
+    const score = role.tier * missOdds(it.status);
+    const level = score >= 2.2 ? "high" : score >= 1.2 ? "med" : "low";
+    return { score, level, role };
+  }
+  const IMP_LABEL = { high: "High impact", med: "Medium impact", low: "Low impact" };
+  const TIER_LABEL = { 3: "Key player", 2: "Rotation", 1: "Depth" };
+  const impBadge = (imp) => imp
+    ? `<span class="imp imp-${imp.level}" title="${esc(`${IMP_LABEL[imp.level]}: ${TIER_LABEL[imp.role.tier]}, ${imp.role.reason}`)}"><i class="imp-bars" aria-hidden="true"><b></b><b></b><b></b></i>${IMP_LABEL[imp.level]}</span>` : "";
+  function injImpact(it, path) {
+    const roles = rolesFor(path, it.teamId);
+    if (!roles) return null;
+    return impactOf(it, roles[it.id] || { tier: 1, reason: "No stats this season" });
+  }
+
+  const injRow = (it, extra = "", imp = null) => `
     <div class="inj-row">
       <span class="pk-img">${it.headshot ? `<img src="${esc(it.headshot)}" alt="" loading="lazy">` : esc(it.name.split(" ").map((w) => w[0]).join("").slice(0, 2))}</span>
       <div class="inj-text"><div class="inj-name">${esc(it.name)} <span class="muted small">${esc(it.pos)}</span>${extra}</div>
+        ${imp ? `<div class="inj-role">${impBadge(imp)}<span>${esc(TIER_LABEL[imp.role.tier])} · ${esc(imp.role.reason)}</span></div>` : ""}
         <div class="inj-note">${esc(it.short || it.long || "")}</div>
         ${it.date ? `<div class="muted small">${esc(ago(it.date))}</div>` : ""}</div>
       <span class="pill ${injClass(it.status)}">${esc(it.status)}</span>
@@ -2144,7 +2272,7 @@
         ${impacts.length ? impacts.map((x) => `
           <div class="impact-grp">
             <div class="impact-head"><span class="tag">${esc(x.sl.name)}</span> ${esc(slipTitle(x.leg))} <span class="muted small">${esc(x.leg.matchup || "")}</span></div>
-            ${x.items.slice(0, 6).map((it) => injRow(it)).join("")}
+            ${x.items.map((it) => ({ it, imp: injImpact(it, x.leg.path) })).sort((a, b) => (b.imp?.score ?? 0) - (a.imp?.score ?? 0)).slice(0, 6).map(({ it, imp }) => injRow(it, "", imp)).join("")}
           </div>`).join("") : `<p class="muted small">No injuries reported for players or teams in your slips${allLegs().some((l) => l.kind !== "team") ? " (injury reports cover team sports only)" : ""}.</p>`}
       </section>` : "";
     // headlines
@@ -2160,6 +2288,11 @@
       if (!ic.data && !ic.err) ic.p.then(renderNews, renderNews);
       inj = `<aside class="inj-col card">
         <div class="inj-headrow"><h3>Injury report</h3><input class="input" id="injSearch" type="search" placeholder="Find a team or player" value="${esc(news.q)}"></div>
+        <div class="imp-legend">
+          ${impBadge({ level: "high", role: { tier: 3, reason: "example" } })}${impBadge({ level: "med", role: { tier: 2, reason: "example" } })}${impBadge({ level: "low", role: { tier: 1, reason: "example" } })}
+          <span class="muted small">Impact = the player's role on his team this season × how likely he is to miss (Out counts most, then Doubtful, Questionable, Day-to-day).</span>
+          <label class="imp-toggle"><input type="checkbox" id="keyOnly" ${news.keyOnly ? "checked" : ""}> Only high and medium impact</label>
+        </div>
         <div id="injList">${injListHTML(path)}</div></aside>`;
     }
     el.innerHTML = `
@@ -2178,10 +2311,15 @@
     const q = news.q.trim().toLowerCase();
     const mine = new Set(allLegs().map((l) => String(l.playerId || "")));
     const html = idx.teams.map((t) => {
-      const list = t.list.filter((x) => !q || x.name.toLowerCase().includes(q) || t.name.toLowerCase().includes(q));
+      let list = t.list.filter((x) => !q || x.name.toLowerCase().includes(q) || t.name.toLowerCase().includes(q))
+        .map((it) => ({ it, imp: injImpact(it, path) }))
+        .sort((a, b) => (b.imp?.score ?? 0) - (a.imp?.score ?? 0));
+      if (news.keyOnly) list = list.filter((x) => !x.imp || x.imp.level !== "low");
       if (!list.length) return "";
-      return `<div class="inj-team"><div class="inj-teamname">${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ""}${esc(t.name)} <span class="muted small">${list.length}</span></div>
-        ${list.map((it) => injRow(it, mine.has(it.id) ? ` <span class="pill live">In your slip</span>` : "")).join("")}</div>`;
+      const highs = list.filter((x) => x.imp?.level === "high").length;
+      return `<div class="inj-team"><div class="inj-teamname">${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ""}${esc(t.name)} <span class="muted small">${list.length}</span>
+        ${highs ? `<span class="imp-sum" title="High-impact injuries">⚠ ${highs} key ${highs === 1 ? "absence" : "absences"}</span>` : ""}</div>
+        ${list.map(({ it, imp }) => injRow(it, mine.has(it.id) ? ` <span class="pill live">In your slip</span>` : "", imp)).join("")}</div>`;
     }).join("");
     return html || `<p class="muted small pad">${q ? `Nothing matches "${esc(news.q)}".` : "No injuries reported."}</p>`;
   }
@@ -2194,7 +2332,8 @@
     const idx = injuriesFor(path);
     const team = idx?.teams.find((t) => t.id === String(teamId));
     const injs = ic.err ? "" : !idx ? `<p class="muted small pad">Loading injuries…</p>`
-      : team?.list.length ? team.list.map((it) => injRow(it)).join("") : `<p class="muted small pad">No injuries reported.</p>`;
+      : team?.list.length ? team.list.map((it) => ({ it, imp: injImpact(it, path) })).sort((a, b) => (b.imp?.score ?? 0) - (a.imp?.score ?? 0)).map(({ it, imp }) => injRow(it, "", imp)).join("")
+      : `<p class="muted small pad">No injuries reported.</p>`;
     const arts = nc.data?.articles || [];
     const heads = nc.err ? `<p class="muted small pad">Couldn't load news.</p>` : !nc.data ? `<p class="muted small pad">Loading headlines…</p>`
       : arts.length ? arts.map((a) => newsItem(a, storyFlag(a))).join("") : `<p class="muted small pad">No recent headlines.</p>`;
@@ -2385,6 +2524,13 @@
 
   document.addEventListener("change", (e) => {
     const t = e.target;
+    if (t.id === "keyOnly") {
+      news.keyOnly = t.checked;
+      const sp = window.sportByKey(news.sport);
+      const el = $("#injList");
+      if (el) el.innerHTML = injListHTML(sp.leagues ? sp.leagues[news.league].path : sp.path);
+      return;
+    }
     if (t.dataset.tm === "stat") { tm.stat = t.value; tm.line = ""; return renderTeams(); }
     if (t.id === "boardDate" && t.value) { board.date = t.value < ymdLocal() ? ymdLocal() : t.value; return loadBoard(); }
     if (t.dataset.d && board.draft) {
