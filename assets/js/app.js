@@ -76,7 +76,7 @@
   const games = {};               // gameKey -> normalized live data
   let timer = null;
   let lastUpdate = null;
-  let view = store.get("pa-view") === "track" && state.legs.length ? "track" : state.legs.length ? "track" : "build";
+  let view = state.slips.some((sl) => sl.legs.length) ? "track" : "build";
 
   const board = {
     sport: window.sportByKey(store.get("pa-sport")) ? store.get("pa-sport") : "nfl",
@@ -159,11 +159,15 @@
     };
     const home = teams.find((t) => t.homeAway === "home");
     const away = teams.find((t) => t.homeAway === "away");
-    const r = { provider: o.provider?.displayName || o.provider?.name || "", ml: {}, sp: {}, draw: null, total: null };
+    const r = { provider: o.provider?.displayName || o.provider?.name || "", ml: {}, sp: {}, draw: null, total: null, mlOpen: {}, spOpen: {} };
     const mlH = n(o.moneyline?.home?.close?.odds ?? o.homeTeamOdds?.moneyLine);
     const mlA = n(o.moneyline?.away?.close?.odds ?? o.awayTeamOdds?.moneyLine);
     if (home && mlH != null) r.ml[home.id] = mlH;
     if (away && mlA != null) r.ml[away.id] = mlA;
+    if (home) r.mlOpen[home.id] = n(o.moneyline?.home?.open?.odds);
+    if (away) r.mlOpen[away.id] = n(o.moneyline?.away?.open?.odds);
+    if (home) r.spOpen[home.id] = n(o.pointSpread?.home?.open?.line);
+    if (away) r.spOpen[away.id] = n(o.pointSpread?.away?.open?.line);
     r.draw = n(o.drawOdds?.moneyLine ?? o.moneyline?.draw?.close?.odds);
     const spH = n(o.pointSpread?.home?.close?.line);
     const spA = n(o.pointSpread?.away?.close?.line);
@@ -176,7 +180,7 @@
       if (fav) { const v = Number(m[2]); teams.forEach((t) => (r.sp[t.id] = { line: t === fav ? v : -v, odds: null })); }
     }
     const tl = n(o.total?.over?.close?.line) ?? n(o.overUnder);
-    if (tl != null) r.total = { line: tl, over: n(o.total?.over?.close?.odds), under: n(o.total?.under?.close?.odds) };
+    if (tl != null) r.total = { line: tl, over: n(o.total?.over?.close?.odds), under: n(o.total?.under?.close?.odds), openLine: n(o.total?.over?.open?.line) };
     return r;
   }
 
@@ -275,6 +279,7 @@
     return {
       kind: "team", id: String(d.header.id), state: st.type.state, detail: st.type.shortDetail || st.type.detail || "",
       date: comp.date, teams, players, situation: null,
+      odds: parseOdds(d.pickcenter?.[0] || d.odds?.[0], teams, fam),
     };
   }
 
@@ -528,10 +533,16 @@
     throw new Error("event not found");
   }
 
+  // every leg in every slip (My slips shows them all at once)
+  const allLegs = () => state.slips.flatMap((sl) => sl.legs);
+
   async function refresh() {
     const reqs = new Map();
     const get = (url) => { if (!reqs.has(url)) reqs.set(url, getJSON(url)); return reqs.get(url); };
-    await Promise.all(state.legs.map(async (leg) => {
+    const uniq = new Map();
+    allLegs().forEach((l) => { if (!uniq.has(gameKey(l))) uniq.set(gameKey(l), l); });
+    loadSlipInjuries();
+    await Promise.all([...uniq.values()].map(async (leg) => {
       const key = gameKey(leg);
       const sport = sportOf(leg);
       try {
@@ -555,20 +566,63 @@
         if (!games[key]) games[key] = { error: true };
       }
     }));
+    syncOdds();
     lastUpdate = new Date();
     renderAll();
     schedule();
   }
 
+  // ---- market odds: follow the sportsbook line until the game starts, then keep the closing number
+  function marketOdds(leg, o) {
+    if (!o) return null;
+    switch (leg.market) {
+      case "ml": return o.ml?.[leg.teamId] != null ? { odds: o.ml[leg.teamId], openOdds: o.mlOpen?.[leg.teamId] ?? null } : null;
+      case "draw": return o.draw != null ? { odds: o.draw } : null;
+      case "spread": { const sp = o.sp?.[leg.teamId]; return sp ? { odds: sp.odds, line: sp.line, openLine: o.spOpen?.[leg.teamId] ?? null } : null; }
+      case "total": return o.total ? { odds: leg.side === "under" ? o.total.under : o.total.over, line: o.total.line, openLine: o.total.openLine ?? null } : null;
+    }
+    return null;
+  }
+  function syncOdds() {
+    let changed = false;
+    for (const leg of allLegs()) {
+      const g = games[gameKey(leg)];
+      if (!g || g.state !== "pre") continue;
+      const mk = marketOdds(leg, g.odds);
+      if (!mk || mk.odds == null) continue;
+      const same = leg.mkt && leg.mkt.odds === mk.odds && leg.mkt.line === mk.line;
+      if (!same) { leg.mkt = { ...mk, at: new Date().toISOString() }; changed = true; }
+      // fill odds the user left blank (and keep following the market) when the line matches theirs
+      const lineOk = mk.line == null || mk.line === leg.line;
+      if (lineOk && (leg.odds == null || leg.oddsAuto) && leg.odds !== mk.odds) { leg.odds = mk.odds; leg.oddsAuto = true; changed = true; }
+    }
+    if (changed) save();
+  }
+  // short note under a leg's odds: where the market is now, or where it closed
+  function oddsNote(leg) {
+    const mk = leg.mkt;
+    const g = games[gameKey(leg)];
+    if (!mk) return leg.kind === "team" && leg.market === "prop" ? "" : "";
+    const bits = [];
+    const started = g && g.state !== "pre";
+    const fl = (v) => (leg.market === "spread" ? fmtLine(v) : String(v));   // totals have no +/- sign
+    if (mk.line != null && leg.line != null && mk.line !== leg.line) bits.push(`${started ? "closed" : "line now"} ${fl(mk.line)}`);
+    if (leg.oddsAuto) bits.push(started ? "closing odds" : "market odds");
+    else if (mk.odds != null && mk.odds !== leg.odds) bits.push(`${started ? "closed" : "now"} ${fmtOdds(mk.odds)}`);
+    if (mk.openOdds != null && mk.openOdds !== mk.odds) bits.push(`opened ${fmtOdds(mk.openOdds)}`);
+    else if (mk.openLine != null && mk.openLine !== mk.line) bits.push(`opened ${fl(mk.openLine)}`);
+    return bits.join(" · ");
+  }
+
   function schedule() {
     clearTimeout(timer);
-    const soon = state.legs.some((l) => {
+    const soon = allLegs().some((l) => {
       const g = games[gameKey(l)];
       return !g || g.error || g.state === "in" || (g.state === "pre" && new Date(g.date) - Date.now() < 15 * 60000);
     });
-    if (state.legs.length) timer = setTimeout(refresh, soon ? REFRESH_LIVE : REFRESH_IDLE);
+    if (allLegs().length) timer = setTimeout(refresh, soon ? REFRESH_LIVE : REFRESH_IDLE);
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && state.legs.length) refresh(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && allLegs().length) refresh(); });
 
   // ================================================================ BOARD
   const curSport = () => window.sportByKey(board.sport);
@@ -967,11 +1021,19 @@
     const sel = d.player && !d.picking ? findPlayer(ro, d.player) : null;
     const face = (p) => `<span class="pk-img">${p.headshot ? `<img src="${esc(p.headshot)}" alt="" loading="lazy">` : esc(p.name.split(" ").map((w) => w[0]).join("").slice(0, 2))}</span>`;
     if (sel) {
+      // one-tap switch: both teams' starters (or top players) as headshot chips
+      const quick = ro.teams.flatMap((t) => (t.hasStarters ? t.starters : t.bench.slice(0, 6)).map((p) => ({ p, t: t.team })))
+        .filter((x) => x.p.id !== sel.p.id).slice(0, 14);
       return `<div class="picker picked">
         ${face(sel.p)}<span class="pk-text"><span class="pk-name">${esc(sel.p.name)}</span>
         <span class="pk-meta">${esc([sel.p.pos, sel.team.abbr || sel.team.name, sel.p.line].filter(Boolean).join(" · "))}</span></span>
-        <button type="button" class="btn btn-ghost btn-sm" data-act="change-player">Change player</button>
-      </div>`;
+        <button type="button" class="btn btn-ghost btn-sm" data-act="change-player">All players</button>
+      </div>
+      ${quick.length ? `<div class="pk-quick" role="group" aria-label="Switch player">
+        <span class="pk-quick-k">Switch to</span>
+        ${quick.map(({ p, t }) => `<button type="button" class="pk-chip" data-act="player" data-player="${p.id}" title="${esc(`${p.name} · ${p.pos} · ${t.abbr || t.name}`)}">
+          ${face(p)}<span>${esc(p.name.split(" ").slice(-1)[0])}</span><em>${esc(t.abbr || "")}</em></button>`).join("")}
+      </div>` : ""}`;
     }
     return `<div class="picker">
       <input class="input pk-search" id="pickSearch" type="search" placeholder="Search players" value="${esc(board.pq || "")}" autocomplete="off">
@@ -1042,6 +1104,7 @@
     };
     return `
       <div class="editor" data-editor>
+        ${board.replace ? `<p class="replace-banner">Changing a leg in <b>${esc(state.slip.name)}</b>. Pick the new player or bet, then Save change.</p>` : ""}
         ${d.market === "prop"
           ? `<div class="editor-row">${betField}</div>${pre}${d.player && !d.picking ? `<div class="editor-row">${f}</div>` : ""}`
           : `<div class="editor-row">${betField}${f}</div>`}
@@ -1050,7 +1113,7 @@
           <span class="muted small">${esc(hints[d.market] || "Lines are pre-filled when available. Change them to match your sportsbook.")}</span>
           <span class="editor-err" id="editorErr"></span>
           <div class="editor-btns"><button type="button" class="btn btn-ghost btn-sm" data-act="cancel">Cancel</button>
-          <button type="button" class="btn btn-sm" data-act="add">Add to slip</button></div>
+          <button type="button" class="btn btn-sm" data-act="add">${board.replace ? "Save change" : "Add to slip"}</button></div>
         </div>
       </div>`;
   }
@@ -1091,7 +1154,7 @@
         const found = findPlayer(board.rosters[m.mid], d.player);
         if (!found) return fail("Choose a player.");
         const pl = found.p, team = found.team;
-        Object.assign(leg, { playerId: pl.id, pick: pl.name, headshot: pl.headshot, teamId: team.id, stat: d.stat });
+        Object.assign(leg, { playerId: pl.id, pick: pl.name, headshot: pl.headshot, teamId: team.id, stat: d.stat, pos: pl.pos || "" });
       }
     }
     if (m.kind === "fight" || m.kind === "tennis" || m.kind === "field") {
@@ -1102,11 +1165,24 @@
         Object.assign(leg, { pickId: p.id, pick: p.name, flag: p.flag || "" });
       }
     }
+    if (board.replace) {
+      const sl = slipOfLeg(board.replace);
+      if (sl) { const i = sl.legs.findIndex((l) => l.id === board.replace); sl.legs[i] = leg; }
+      else state.legs.push(leg);
+      board.replace = null; board.draft = null;
+      save();
+      toast(`Updated ${sl?.name || state.slip.name}: ${slipTitle(leg)}`);
+      renderBoardList();
+      setView("track");
+      refresh();
+      return;
+    }
     state.legs.push(leg);
     save();
-    board.draft = null;
-    toast(`Added to ${state.slip.name}: ${slipTitle(leg)}`);
-    renderBoardList();   // close the bet form
+    // props: keep the form open on the same game so the next player is one tap away
+    board.draft = d.market === "prop" ? { ...d, player: "", picking: false, line: "", odds: "" } : null;
+    toast(`Added to ${state.slip.name}: ${slipTitle(leg)}${d.market === "prop" ? ". Pick another player or Cancel." : ""}`);
+    renderBoardList();
     renderAll();
     refresh();
   }
@@ -1161,40 +1237,144 @@
         <label class="slip-line"><span>Stake</span><input id="stakeIn" class="input stake" value="${state.stake}" inputmode="decimal" aria-label="Stake"></label>
         <div class="slip-line"><span>Pays</span><b class="mono">${c ? money(state.stake * c.dec) : "—"}</b></div>
         <div class="slip-btns">
-          <button type="button" class="btn slip-go" data-view="track">Track ${esc(state.slip.name)}</button>
+          <button type="button" class="btn slip-go" data-view="track">See my slips</button>
           <button type="button" class="btn btn-ghost btn-sm" id="clearBtn">Clear slip</button>
         </div>
         ${c ? "" : `<p class="muted small slip-note">Add odds to every leg to see the payout.</p>`}
       </div>` : ""}`;
+    const at = $("#addingTo");
+    if (at) at.innerHTML = board.replace
+      ? `Changing a leg in <b>${esc(state.slip.name)}</b> · <button type="button" class="link-btn" data-cancel-replace>Cancel</button>`
+      : `Adding to <b>${esc(state.slip.name)}</b> (${legs.length} ${legs.length === 1 ? "leg" : "legs"}) · <button type="button" class="link-btn" data-jump-slip>See slip ↓</button>`;
     const bar = $("#slipBar");
     bar.hidden = view !== "build" || !state.slips.some((x) => x.legs.length);
     bar.innerHTML = `<span>${esc(state.slip.name)} · ${legs.length} ${legs.length === 1 ? "leg" : "legs"}${c ? " · " + fmtOdds(c.am) : ""}</span><span aria-hidden="true">↓</span>`;
   }
 
-  // ========================================================== RENDER: track
-  function renderTrack() {
-    const legs = state.legs;
-    $("#trackSlips").innerHTML = slipTabsHTML();
-    $("#trackEmpty").hidden = legs.length > 0;
+  // ========================================================== RENDER: my slips
+  // Every slip on one page as a ticket: legs grouped as rows (status, live line, odds),
+  // a row opens for the full box score, and Edit lets you change, switch or remove legs.
+  const ui = { open: {}, editing: {} };
+
+  function slipStatus(legs) {
     const results = legs.map((l) => grade(l, games[gameKey(l)]));
-    $("#legs").innerHTML = legs.map((l, i) => legCard(l, games[gameKey(l)], results[i])).join("");
-    const s = $("#summary");
-    if (!legs.length) { s.hidden = true; return; }
     const n = (k) => results.filter((r) => r.cls === k).length;
     const won = n("won"), lost = n("lost"), live = n("live"), pending = n("pending"), voided = n("void") + n("push");
     const counted = legs.length - voided;
-    const title = lost ? "Parlay lost" : won === counted && counted > 0 ? "Parlay hit" : `${won} of ${counted} legs hit`;
-    const c = combined(legs);
-    s.hidden = false;
-    s.className = "summary card " + (lost ? "is-lost" : won === counted && counted > 0 ? "is-won" : live ? "is-live" : "");
-    s.innerHTML = `
-      <div><h2>${title}</h2>
-        <div class="pills">
-          ${won ? `<span class="pill won">${won} hit</span>` : ""}${live ? `<span class="pill live">${live} live</span>` : ""}
-          ${pending ? `<span class="pill pending">${pending} not started</span>` : ""}${lost ? `<span class="pill lost">${lost} lost</span>` : ""}
-          ${voided ? `<span class="pill void">${voided} void or push</span>` : ""}
-        </div></div>
-      ${c ? `<div class="sum-odds"><span class="muted small">Odds</span><b class="mono">${fmtOdds(c.am)}</b><span class="muted small">${money(state.stake)} pays ${money(state.stake * c.dec)}</span></div>` : ""}`;
+    const cls = lost ? "lost" : won === counted && counted > 0 ? "won" : live ? "live" : "pending";
+    const title = !legs.length ? "Empty" : lost ? "Lost" : cls === "won" ? "Hit" : live || won ? `${won} of ${counted} hit` : "Not started";
+    return { results, won, lost, live, pending, voided, cls, title };
+  }
+
+  // one line under a leg: the score and clock, or the player's live line
+  function legMini(leg, g, res) {
+    if (!g || g.error) return g?.error ? "Waiting for data" : "Loading…";
+    if (g.state === "pre") return `Starts ${fmtWhen(g.date)}`;
+    if (leg.kind === "team") {
+      const [a, b] = g.teams;
+      const score = `${a.abbr} ${a.score}–${b.score} ${b.abbr} · ${g.detail}`;
+      if (leg.market === "prop") {
+        const fam = famOf(leg), pr = propOf(fam, leg.stat);
+        const p = g.players[String(leg.playerId)];
+        if (!p) return score;
+        const bits = [`${res.current ?? 0} ${(pr?.label || "").toLowerCase()}`];
+        if (p.vals["stats.minutes"] != null) bits.push(`${p.vals["stats.minutes"]} min`);
+        if (g.state === "in" && p.on != null && fam.onLabel) bits.push(p.on ? fam.onLabel[0] : fam.onLabel[1]);
+        return `${bits.join(" · ")} · ${score}`;
+      }
+      const sit = situationText(g);
+      return score + (sit ? ` · ${sit}` : "");
+    }
+    return g.detail || "";
+  }
+
+  function editRowHTML(leg) {
+    const fam = famOf(leg);
+    const pr = leg.market === "prop" ? propOf(fam, leg.stat) : null;
+    const id = esc(leg.id);
+    const f = [];
+    const opts = (arr, v) => arr.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("");
+    if (leg.market === "prop" && fam) {
+      // older legs didn't save the player's position: offer every stat for them
+      let list = leg.pos ? propsFor(fam, leg.pos, null) : fam.props;
+      if (!list.some((x) => x.k === leg.stat)) list = [propOf(fam, leg.stat), ...list].filter(Boolean);
+      f.push(`<label class="fld"><span>Stat</span><select class="input" data-le="stat" data-leg="${id}">${opts(list.map((x) => [x.k, x.label]), leg.stat)}</select></label>`);
+    }
+    const ou = ["total", "teamTotal", "rounds", "games"].includes(leg.market) || (leg.market === "prop" && !pr?.yes);
+    if (ou) f.push(`<label class="fld"><span>Over / under</span><select class="input" data-le="side" data-leg="${id}">${opts([["over", "Over"], ["under", "Under"]], leg.side || "over")}</select></label>`);
+    if (leg.market === "distance") f.push(`<label class="fld"><span>Pick</span><select class="input" data-le="side" data-leg="${id}">${opts([["yes", "Goes the distance"], ["no", "Ends early"]], leg.side)}</select></label>`);
+    if (leg.market === "top") f.push(`<label class="fld"><span>Finish</span><select class="input" data-le="line" data-leg="${id}">${opts([[3, "Top 3"], [5, "Top 5"], [10, "Top 10"], [20, "Top 20"]], leg.line)}</select></label>`);
+    else if (leg.market === "spread" || ou) f.push(`<label class="fld"><span>Line</span><input class="input" data-le="line" data-leg="${id}" value="${esc(leg.line ?? "")}" inputmode="decimal" autocomplete="off"></label>`);
+    f.push(`<label class="fld"><span>Odds</span><input class="input" data-le="odds" data-leg="${id}" value="${esc(fmtOdds(leg.odds))}" placeholder="-110" autocomplete="off"></label>`);
+    const swapLabel = leg.market === "prop" ? "Switch player" : leg.kind === "team" ? "Change bet" : "Change pick";
+    return `<div class="tk-edit">${f.join("")}
+      <div class="tk-edit-btns"><button type="button" class="btn btn-ghost btn-sm" data-swap="${id}">${swapLabel}</button>
+      <button type="button" class="btn btn-ghost btn-sm danger-link" data-remove="${id}">Remove</button></div></div>`;
+  }
+
+  function legRowHTML(sl, leg, res) {
+    const g = games[gameKey(leg)];
+    const open = !!ui.open[leg.id];
+    const inj = injuryFor(leg);
+    const pr = leg.market === "prop" ? propOf(famOf(leg), leg.stat) : null;
+    const bar = pr && res.current != null ? `<span class="tk-bar"><i style="width:${Math.min(100, (res.current / (pr.yes ? 1 : res.target || 1)) * 100)}%"></i></span>` : "";
+    const note = oddsNote(leg);
+    return `<li class="tk-leg is-${res.cls} ${open ? "open" : ""}">
+      <button type="button" class="tk-row" data-toggle-leg="${esc(leg.id)}" aria-expanded="${open}">
+        <span class="tk-dot" aria-hidden="true"></span>
+        <span class="tk-main">
+          <span class="tk-pick">${esc(slipTitle(leg))}${inj ? ` <span class="pill ${injClass(inj.status)}" title="${esc(inj.short)}">${esc(inj.status)}</span>` : ""}</span>
+          <span class="tk-sub">${esc(leg.sportLabel || "")} · ${esc(leg.matchup || "")}</span>
+          <span class="tk-mini">${esc(legMini(leg, g, res))}</span>${bar}
+        </span>
+        <span class="tk-right">
+          ${res.cls === "pending" ? "" : `<span class="pill ${res.cls}">${esc(res.label)}</span>`}
+          <span class="mono tk-odds">${leg.odds != null ? fmtOdds(leg.odds) : "—"}</span>
+          ${note ? `<span class="tk-note">${esc(note)}</span>` : ""}
+        </span>
+        <span class="tk-chev" aria-hidden="true">›</span>
+      </button>
+      ${ui.editing[sl.id] ? editRowHTML(leg) : ""}
+      ${open ? `<div class="tk-detail">${inj && (inj.long || inj.short) ? `<p class="inj-banner"><b>${esc(inj.status)}:</b> ${esc(inj.long || inj.short)}</p>` : ""}${legCard(leg, g, res)}</div>` : ""}
+    </li>`;
+  }
+
+  function ticketHTML(sl) {
+    const st = slipStatus(sl.legs);
+    const c = combined(sl.legs);
+    const editing = !!ui.editing[sl.id];
+    const id = esc(sl.id);
+    return `<article class="ticket card is-${st.cls} ${sl.id === state.active ? "is-active" : ""}">
+      <header class="tk-head">
+        <div class="tk-title">
+          <h3>${esc(sl.name)}</h3>
+          <span class="pill ${st.cls}">${esc(st.title)}</span>
+          <span class="muted small">${sl.legs.length} ${sl.legs.length === 1 ? "leg" : "legs"}${st.live ? ` · ${st.live} live` : ""}</span>
+        </div>
+        <div class="tk-pay">
+          <b class="mono">${c ? fmtOdds(c.am) : "—"}</b>
+          <span class="muted small">${c ? `${money(sl.stake)} pays ${money(sl.stake * c.dec)}` : "Add odds to see the payout"}</span>
+        </div>
+      </header>
+      ${sl.legs.length ? `<ol class="tk-legs">${sl.legs.map((l, i) => legRowHTML(sl, l, st.results[i])).join("")}</ol>`
+        : `<p class="muted small tk-empty">No legs yet.</p>`}
+      <footer class="tk-foot">
+        <button type="button" class="btn btn-sm" data-tk-add="${id}">+ Add legs</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-tk-edit="${id}" aria-pressed="${editing}">${editing ? "Done editing" : "Edit slip"}</button>
+        ${editing ? `<label class="tk-stake"><span class="muted small">Stake</span><input class="input stake" data-tk-stake="${id}" value="${sl.stake}" inputmode="decimal"></label>
+          <button type="button" class="link-btn" data-tk-rename="${id}">Rename</button>
+          <button type="button" class="link-btn danger-link" data-tk-del="${id}">Delete slip</button>` : ""}
+        <span class="tk-spacer"></span>
+        ${sl.legs.length ? `<button type="button" class="link-btn" data-tk-share="${id}">Share</button>` : ""}
+      </footer>
+    </article>`;
+  }
+
+  function renderTrack() {
+    const any = state.slips.some((sl) => sl.legs.length);
+    $("#trackEmpty").hidden = any;
+    const slips = state.slips.filter((sl) => sl.legs.length || ui.editing[sl.id] || state.slips.length === 1);
+    $("#tickets").innerHTML = any ? slips.map(ticketHTML).join("") + `<button type="button" class="new-ticket" data-slip-add>+ New slip</button>` : "";
   }
 
   function cardShell(leg, res, head, body) {
@@ -1435,7 +1615,7 @@
   window.addEventListener("popstate", () => {
     if (!routeFromHash()) {
       const v = store.get("pa-view");
-      view = v === "track" || v === "build" ? v : "build";
+      view = ["track", "build", "news"].includes(v) ? v : "build";
       if (view === "build" && !board.data) loadBoard();
     }
     renderAll();
@@ -1645,9 +1825,11 @@
       <div class="seg" role="tablist" aria-label="Team">
         <button type="button" role="tab" data-ttab="schedule" aria-selected="${tm.tab === "schedule"}">Schedule</button>
         <button type="button" role="tab" data-ttab="roster" aria-selected="${tm.tab === "roster"}">Roster</button>
+        <button type="button" role="tab" data-ttab="news" aria-selected="${tm.tab === "news"}">News &amp; injuries</button>
       </div>`;
     let body;
-    if (tm.tab === "roster") {
+    if (tm.tab === "news") body = teamNewsHTML(path, tm.teamId);
+    else if (tm.tab === "roster") {
       const stc = load(urls.teamStats(path, tm.teamId));
       if (!stc.data && !stc.err) stc.p.then(renderTeams, renderTeams);
       body = rosterHTML(ro, stc.data ? teamStatsMap(stc.data) : null);
@@ -1848,20 +2030,195 @@
       <button type="button" class="link-btn" ${playerLink(sport.key, path, pid, statK, has && !prop.yes ? line : "")}>Full game log →</button>`);
   }
 
+  // ================================================================ NEWS + INJURIES
+  // Headlines and injury reports per league (ESPN news + injuries feeds). Anything touching a
+  // player or team in your slips is pulled to the top and flagged on the slip itself.
+  const news = { sport: window.sportByKey(board.sport)?.kind === "team" ? board.sport : "nba", league: 0, q: "" };
+  const INJ_URL = (path) => `${API}${path}/injuries`;
+  const NEWS_URL = (path, team) => `${API}${path}/news?limit=${team ? 15 : 30}${team ? "&team=" + team : ""}`;
+  function reload(url) { delete cache[url]; return load(url); }
+  const ago = (iso) => {
+    const m = Math.round((Date.now() - new Date(iso)) / 60000);
+    if (!isFinite(m)) return "";
+    if (m < 60) return `${Math.max(1, m)}m ago`;
+    if (m < 1440) return `${Math.round(m / 60)}h ago`;
+    return `${Math.round(m / 1440)}d ago`;
+  };
+  const injClass = (st) => (/out|injured reserve|suspen/i.test(st) ? "lost" : /doubt|question|day-to-day|probable/i.test(st) ? "live" : "pending");
+
+  function injuryIndex(d) {
+    const byId = {}, teams = [];
+    (d?.injuries || []).forEach((t) => {
+      const list = (t.injuries || []).filter((x) => !/^active$/i.test(x.status || "")).map((x) => {
+        const a = x.athlete || {};
+        const href = a.links?.[0]?.href || "";
+        const id = String(a.id || (href.match(/\/id\/(\d+)/) || (a.headshot?.href || "").match(/full\/(\d+)\./) || [])[1] || "");
+        const it = {
+          id, name: a.displayName || "", pos: a.position?.abbreviation || "", headshot: a.headshot?.href || "",
+          status: x.status || x.type?.description || "", short: x.shortComment || "", long: x.longComment || "",
+          date: x.date, teamId: String(t.id), teamName: t.displayName || "",
+        };
+        if (id) byId[id] = it;
+        return it;
+      });
+      const logo = (t.injuries || []).map((x) => x.athlete?.team?.logos?.[0]?.href).find(Boolean) || "";
+      if (list.length) teams.push({ id: String(t.id), name: t.displayName || "", logo, list });
+    });
+    teams.sort((a, b) => a.name.localeCompare(b.name));
+    return { byId, teams };
+  }
+  const injCache = {};
+  function injuriesFor(path) {
+    const c = load(INJ_URL(path));
+    if (!c.data) return null;
+    return (injCache[path] ||= injuryIndex(c.data));
+  }
+  // load injury reports for every team-sport league that has a leg in a slip
+  function loadSlipInjuries() {
+    const paths = [...new Set(allLegs().filter((l) => l.kind === "team").map((l) => l.path))];
+    paths.forEach((p) => {
+      const c = load(INJ_URL(p));
+      if (!c.data && !c.err) c.p.then(() => { delete injCache[p]; renderAll(); if (view === "news") renderNews(); }, () => {});
+    });
+  }
+  function injuryFor(leg) {
+    if (leg.kind !== "team" || leg.market !== "prop") return null;
+    return injuriesFor(leg.path)?.byId[String(leg.playerId)] || null;
+  }
+  // injuries that touch your slips: prop players, plus injured players on teams you bet
+  function slipImpacts() {
+    const out = [];
+    state.slips.forEach((sl) => sl.legs.forEach((leg) => {
+      if (leg.kind !== "team") return;
+      const idx = injuriesFor(leg.path);
+      if (!idx) return;
+      if (leg.market === "prop") {
+        const it = idx.byId[String(leg.playerId)];
+        if (it) out.push({ sl, leg, items: [it], kind: "player" });
+      } else {
+        const teamIds = leg.teamId ? [String(leg.teamId)] : (leg.teams || []).map((t) => String(t.id));
+        const items = idx.teams.filter((t) => teamIds.includes(t.id)).flatMap((t) => t.list).filter((x) => injClass(x.status) !== "pending");
+        if (items.length) out.push({ sl, leg, items, kind: "team" });
+      }
+    }));
+    return out;
+  }
+  const injRow = (it, extra = "") => `
+    <div class="inj-row">
+      <span class="pk-img">${it.headshot ? `<img src="${esc(it.headshot)}" alt="" loading="lazy">` : esc(it.name.split(" ").map((w) => w[0]).join("").slice(0, 2))}</span>
+      <div class="inj-text"><div class="inj-name">${esc(it.name)} <span class="muted small">${esc(it.pos)}</span>${extra}</div>
+        <div class="inj-note">${esc(it.short || it.long || "")}</div>
+        ${it.date ? `<div class="muted small">${esc(ago(it.date))}</div>` : ""}</div>
+      <span class="pill ${injClass(it.status)}">${esc(it.status)}</span>
+    </div>`;
+  const newsItem = (a, flag) => {
+    const img = (a.images || [])[0]?.url;
+    const href = a.links?.web?.href || "#";
+    return `<a class="news-item" href="${esc(href)}" target="_blank" rel="noopener">
+      ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="news-noimg"></span>`}
+      <div><h4>${esc(a.headline || "")}</h4><p>${esc(a.description || "")}</p>
+      <span class="muted small">${esc(ago(a.published))}${flag ? ` · <b class="txt-live">${esc(flag)}</b>` : ""}</span></div></a>`;
+  };
+  // which of your slips a story touches (ESPN tags stories with athletes and teams)
+  function storyFlag(a) {
+    const ath = new Set(), tms = new Set();
+    (a.categories || []).forEach((c) => { const aid = c.athleteId || c.athlete?.id; const tid = c.teamId || c.team?.id; if (aid) ath.add(String(aid)); if (tid) tms.add(String(tid)); });
+    for (const sl of state.slips) for (const l of sl.legs) {
+      if (l.playerId && ath.has(String(l.playerId))) return `About ${l.pick} (${sl.name})`;
+      if (l.teamId && tms.has(String(l.teamId)) && l.market !== "prop") return `About a team in ${sl.name}`;
+    }
+    return "";
+  }
+
+  function renderNews() {
+    const el = $("#newsView");
+    if (!el || view !== "news") return;
+    const sp = window.sportByKey(news.sport);
+    const path = sp.leagues ? (sp.leagues[news.league] || sp.leagues[0]).path : sp.path;
+    const label = sp.leagues ? (sp.leagues[news.league] || sp.leagues[0]).label : sp.label;
+    // your slips first
+    const impacts = slipImpacts();
+    const slipBox = allLegs().length ? `
+      <section class="impact card">
+        <h3>Affects your slips</h3>
+        ${impacts.length ? impacts.map((x) => `
+          <div class="impact-grp">
+            <div class="impact-head"><span class="tag">${esc(x.sl.name)}</span> ${esc(slipTitle(x.leg))} <span class="muted small">${esc(x.leg.matchup || "")}</span></div>
+            ${x.items.slice(0, 6).map((it) => injRow(it)).join("")}
+          </div>`).join("") : `<p class="muted small">No injuries reported for players or teams in your slips${allLegs().some((l) => l.kind !== "team") ? " (injury reports cover team sports only)" : ""}.</p>`}
+      </section>` : "";
+    // headlines
+    const nc = load(NEWS_URL(path));
+    if (!nc.data && !nc.err) nc.p.then(renderNews, renderNews);
+    const arts = nc.data?.articles || [];
+    const heads = nc.err ? `<p class="muted pad">Couldn't load ${esc(label)} news.</p>` : !nc.data ? `<p class="muted pad">Loading headlines…</p>`
+      : arts.length ? arts.map((a) => newsItem(a, storyFlag(a))).join("") : `<p class="muted pad">No ${esc(label)} headlines right now.</p>`;
+    // injury report
+    let inj = "";
+    if (sp.kind === "team") {
+      const ic = load(INJ_URL(path));
+      if (!ic.data && !ic.err) ic.p.then(renderNews, renderNews);
+      inj = `<aside class="inj-col card">
+        <div class="inj-headrow"><h3>Injury report</h3><input class="input" id="injSearch" type="search" placeholder="Find a team or player" value="${esc(news.q)}"></div>
+        <div id="injList">${injListHTML(path)}</div></aside>`;
+    }
+    el.innerHTML = `
+      ${logoNav(SPORTS, news.sport, "data-nsport")}${leagueNav(sp, news.league, "data-nleague")}
+      ${slipBox}
+      <div class="news-grid ${inj ? "" : "single"}">
+        <section class="news-col"><div class="news-headrow"><h3>${esc(label)} headlines</h3><button type="button" class="btn btn-ghost btn-sm" data-news-refresh>Refresh</button></div>${heads}</section>
+        ${inj}
+      </div>`;
+  }
+  function injListHTML(path) {
+    const ic = load(INJ_URL(path));
+    if (ic.err) return `<p class="muted small pad">No injury report for this league.</p>`;
+    const idx = injuriesFor(path);
+    if (!idx) return `<p class="muted small pad">Loading injuries…</p>`;
+    const q = news.q.trim().toLowerCase();
+    const mine = new Set(allLegs().map((l) => String(l.playerId || "")));
+    const html = idx.teams.map((t) => {
+      const list = t.list.filter((x) => !q || x.name.toLowerCase().includes(q) || t.name.toLowerCase().includes(q));
+      if (!list.length) return "";
+      return `<div class="inj-team"><div class="inj-teamname">${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ""}${esc(t.name)} <span class="muted small">${list.length}</span></div>
+        ${list.map((it) => injRow(it, mine.has(it.id) ? ` <span class="pill live">In your slip</span>` : "")).join("")}</div>`;
+    }).join("");
+    return html || `<p class="muted small pad">${q ? `Nothing matches "${esc(news.q)}".` : "No injuries reported."}</p>`;
+  }
+
+  // team page: that team's headlines + injuries
+  function teamNewsHTML(path, teamId) {
+    const nc = load(NEWS_URL(path, teamId));
+    const ic = load(INJ_URL(path));
+    [nc, ic].forEach((c) => { if (!c.data && !c.err) c.p.then(renderTeams, renderTeams); });
+    const idx = injuriesFor(path);
+    const team = idx?.teams.find((t) => t.id === String(teamId));
+    const injs = ic.err ? "" : !idx ? `<p class="muted small pad">Loading injuries…</p>`
+      : team?.list.length ? team.list.map((it) => injRow(it)).join("") : `<p class="muted small pad">No injuries reported.</p>`;
+    const arts = nc.data?.articles || [];
+    const heads = nc.err ? `<p class="muted small pad">Couldn't load news.</p>` : !nc.data ? `<p class="muted small pad">Loading headlines…</p>`
+      : arts.length ? arts.map((a) => newsItem(a, storyFlag(a))).join("") : `<p class="muted small pad">No recent headlines.</p>`;
+    return `<div class="news-grid">
+      <section class="news-col"><h3 class="conf-name">Headlines</h3>${heads}</section>
+      ${ic.err ? "" : `<aside class="inj-col card"><h3 class="conf-name">Injuries</h3>${injs}</aside>`}</div>`;
+  }
+
   // ============================================================ RENDER: all
   function renderAll() {
     $$("[data-view-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.viewTab === view)));
     $("#buildView").hidden = view !== "build";
     $("#trackView").hidden = view !== "track";
     $("#teamsView").hidden = view !== "teams";
-    $("#legCount").textContent = state.legs.length ? `(${state.legs.length})` : "";
-    $("#shareBtn").hidden = !state.legs.length;
+    $("#newsView").hidden = view !== "news";
+    const nSlips = state.slips.filter((sl) => sl.legs.length).length;
+    $("#legCount").textContent = nSlips ? `(${nSlips})` : "";
+    $("#shareBtn").hidden = view !== "build" || !state.legs.length;
     renderSlip();
     renderTrack();
     const anyLive = Object.values(games).some((g) => g.state === "in");
     const pill = $("#livePill");
     pill.dataset.state = anyLive ? "live" : "";
-    $("#liveText").textContent = !state.legs.length ? "No legs yet"
+    $("#liveText").textContent = !allLegs().length ? "No legs yet"
       : lastUpdate ? `${anyLive ? "Live · " : ""}Updated ${lastUpdate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}` : "Loading…";
   }
 
@@ -1872,6 +2229,7 @@
     if (isTeamsHash()) history.pushState(null, "", location.pathname + location.search);
     renderAll();
     if (v === "build" && !board.data && !board.loading) loadBoard();
+    if (v === "news") renderNews();
   }
 
   let toastTimer;
@@ -1944,9 +2302,47 @@
       return;
     }
     if (t.dataset.remove) {
-      state.legs = state.legs.filter((l) => l.id !== t.dataset.remove);
+      const sl = slipOfLeg(t.dataset.remove);
+      if (sl) sl.legs = sl.legs.filter((l) => l.id !== t.dataset.remove);
       save(); renderAll(); schedule();
       return;
+    }
+    // ---- My slips tickets
+    if (t.dataset.toggleLeg) { ui.open[t.dataset.toggleLeg] = !ui.open[t.dataset.toggleLeg]; return renderTrack(); }
+    if (t.dataset.tkEdit) { ui.editing[t.dataset.tkEdit] = !ui.editing[t.dataset.tkEdit]; return renderTrack(); }
+    if (t.dataset.swap) return swapLeg(t.dataset.swap);
+    if (t.dataset.tkAdd) {
+      state.active = t.dataset.tkAdd; save();
+      setView("build");
+      $(".sheet").scrollIntoView({ behavior: "smooth" });
+      return toast(`Adding to ${state.slip.name}. Tap any line to add it.`);
+    }
+    if (t.dataset.tkShare) return share(state.slips.find((x) => x.id === t.dataset.tkShare));
+    if (t.dataset.tkRename) {
+      const sl = state.slips.find((x) => x.id === t.dataset.tkRename);
+      const n = sl && prompt("Name this slip:", sl.name);
+      if (n && n.trim()) { sl.name = n.trim().slice(0, 30); save(); renderAll(); }
+      return;
+    }
+    if (t.dataset.tkDel) {
+      const sl = state.slips.find((x) => x.id === t.dataset.tkDel);
+      if (!sl || !confirm(`Delete ${sl.name}${sl.legs.length ? ` and its ${sl.legs.length} legs` : ""}?`)) return;
+      state.slips = state.slips.filter((x) => x !== sl);
+      if (!state.slips.length) state.slips.push({ id: uid(), name: "Slip 1", legs: [], stake: 10 });
+      if (!state.slips.some((x) => x.id === state.active)) state.active = state.slips[0].id;
+      save(); renderAll(); schedule();
+      return;
+    }
+    if (t.hasAttribute("data-jump-slip")) return $("#slip").scrollIntoView({ behavior: "smooth" });
+    if (t.hasAttribute("data-cancel-replace")) { board.replace = null; board.draft = null; renderBoardList(); return setView("track"); }
+    // ---- News
+    if (t.dataset.nsport) { news.sport = t.dataset.nsport; news.league = 0; return renderNews(); }
+    if (t.dataset.nleague) { news.league = Number(t.dataset.nleague); return renderNews(); }
+    if (t.hasAttribute("data-news-refresh")) {
+      const sp = window.sportByKey(news.sport);
+      const path = sp.leagues ? sp.leagues[news.league].path : sp.path;
+      reload(NEWS_URL(path)); reload(INJ_URL(path)); delete injCache[path];
+      return renderNews();
     }
     const act = t.dataset.act;
     if (act === "pick") {
@@ -1971,14 +2367,18 @@
     }
     if (act === "change-player" && board.draft) { board.draft.picking = true; return renderBoardList(); }
     if (act === "stat" && board.draft) { board.draft.stat = t.dataset.stat; return renderBoardList(); }
-    if (act === "cancel") { board.draft = null; return renderBoardList(); }
+    if (act === "cancel") {
+      board.draft = null;
+      if (board.replace) { board.replace = null; renderBoardList(); return setView("track"); }
+      return renderBoardList();
+    }
     if (act === "add") return addFromDraft();
     if (t.id === "clearBtn") {
-      if (!confirm("Remove every leg from your slip?")) return;
+      if (!confirm(`Remove every leg from ${state.slip.name}?`)) return;
       state.legs = []; save(); renderAll(); schedule();
       return;
     }
-    if (t.id === "refreshBtn") { if (state.legs.length) refresh(); if (view === "build") loadBoard(); return; }
+    if (t.id === "refreshBtn") { if (allLegs().length) refresh(); if (view === "build") loadBoard(); if (view === "news") $("[data-news-refresh]")?.click(); return; }
     if (t.id === "shareBtn") return share();
     if (t.id === "slipBar") return $("#slip").scrollIntoView({ behavior: "smooth" });
   });
@@ -2001,12 +2401,44 @@
       return;
     }
     if (t.dataset.oddsFor) {
-      const leg = state.legs.find((l) => l.id === t.dataset.oddsFor);
+      const leg = legById(t.dataset.oddsFor);
       if (!leg) return;
       const v = t.value.trim();
       const o = parseOddsInput(v);
       if (v && o == null) { toast("Odds should look like -110 or +150."); t.value = fmtOdds(leg.odds); return; }
-      leg.odds = o; save(); renderAll();
+      leg.odds = o; leg.oddsAuto = false; save(); renderAll();
+      return;
+    }
+    if (t.dataset.le && t.dataset.leg) {
+      const leg = legById(t.dataset.leg);
+      if (!leg) return;
+      const k = t.dataset.le, v = t.value.trim();
+      if (k === "odds") {
+        const o = parseOddsInput(v);
+        if (v && o == null) { toast("Odds should look like -110 or +150."); t.value = fmtOdds(leg.odds); return; }
+        leg.odds = o; leg.oddsAuto = false;
+      } else if (k === "line") {
+        const n = parseFloat(v);
+        if (!isFinite(n)) { toast("The line should be a number, like 4.5."); t.value = leg.line ?? ""; return; }
+        leg.line = n;
+        if (leg.oddsAuto) { leg.odds = null; leg.oddsAuto = false; }   // market odds were for the old line
+      } else if (k === "side") {
+        leg.side = v;
+        if (leg.oddsAuto) { leg.odds = null; leg.oddsAuto = false; }
+      } else if (k === "stat") {
+        leg.stat = v;
+        const pr = propOf(famOf(leg), v);
+        if (!pr?.yes) { if (leg.line == null) leg.line = 0.5; if (!leg.side) leg.side = "over"; }
+      }
+      save(); syncOdds(); renderAll();
+      toast("Slip updated");
+      return;
+    }
+    if (t.dataset.tkStake) {
+      const sl = state.slips.find((x) => x.id === t.dataset.tkStake);
+      const v = parseFloat(t.value.replace(/[$,]/g, ""));
+      if (sl && v > 0) sl.stake = v;
+      save(); renderAll();
       return;
     }
     if (t.id === "stakeIn") {
@@ -2025,6 +2457,13 @@
       if (t.dataset.d === "line" && strip && d.player) strip.outerHTML = recentHTML(curSport(), curPath(), d.player, d.stat, d.line);
     }
     if (t.dataset.tm === "line") { tm.line = t.value; renderPlayerStats(); }
+    if (t.id === "injSearch") {
+      news.q = t.value;
+      const sp = window.sportByKey(news.sport);
+      const el = $("#injList");
+      if (el) el.innerHTML = injListHTML(sp.leagues ? sp.leagues[news.league].path : sp.path);
+      return;
+    }
     if (t.id === "pickSearch") {
       board.pq = t.value;
       const m = board.draft && board.byId[board.draft.mid];
@@ -2039,8 +2478,43 @@
     }
   });
 
-  async function share() {
-    const code = btoa(unescape(encodeURIComponent(JSON.stringify({ name: state.slip.name, legs: state.legs, stake: state.stake }))));
+  const slipOfLeg = (id) => state.slips.find((sl) => sl.legs.some((l) => l.id === id));
+  const legById = (id) => slipOfLeg(id)?.legs.find((l) => l.id === id);
+
+  // change a leg in the builder (switch player, team or bet): open that game's bet form prefilled
+  async function swapLeg(legId) {
+    const sl = slipOfLeg(legId), leg = legById(legId);
+    if (!leg) return;
+    const g = games[gameKey(leg)];
+    if (g && g.state === "post") return toast("That game is over, so this leg can't be changed.");
+    state.active = sl.id; save();
+    const sport = sportOf(leg);
+    board.sport = sport.key; board.league = leagueIdx(sport, leg.path); store.set("pa-sport", board.sport);
+    if (usesDate(sport)) {
+      const d = leg.date ? `${leg.date.slice(0, 4)}-${leg.date.slice(4, 6)}-${leg.date.slice(6, 8)}` : ymdLocal();
+      board.date = d < ymdLocal() ? ymdLocal() : d;
+    }
+    board.replace = legId;
+    view = "build"; store.set("pa-view", "build");
+    if (isTeamsHash()) history.pushState(null, "", location.pathname + location.search);
+    renderAll();
+    await loadBoard();
+    const mid = leg.kind === "team" ? String(leg.eventId) : String(leg.compId);
+    const m = board.byId[mid];
+    if (!m) { board.replace = null; renderSlip(); return toast("That game isn't open for betting anymore."); }
+    board.draft = {
+      mid, market: leg.market, pick: String(leg.teamId || leg.pickId || ""), side: leg.side || "", line: leg.line ?? "",
+      odds: leg.odds != null ? fmtOdds(leg.odds) : "", player: String(leg.playerId || ""), stat: leg.stat || "", picking: leg.market === "prop",
+    };
+    if (leg.kind === "team" && leg.market === "prop") loadRosters(m);
+    renderBoardList();
+    renderSlip();
+    const ed = $("[data-editor]");
+    if (ed) ed.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  async function share(sl = state.slip) {
+    const code = btoa(unescape(encodeURIComponent(JSON.stringify({ name: sl.name, legs: sl.legs, stake: sl.stake }))));
     const url = `${location.origin}${location.pathname}#p=${code}`;
     try { await navigator.clipboard.writeText(url); toast("Link copied. Anyone with it sees this slip."); }
     catch (_) { prompt("Copy this link:", url); }
@@ -2054,7 +2528,7 @@
   }
   routeFromHash();
   renderAll();
-  if (state.legs.length) refresh();
+  if (allLegs().length) refresh();
   if (view === "build") loadBoard();
   else renderBoard();
   if (view === "teams") loadTeams();

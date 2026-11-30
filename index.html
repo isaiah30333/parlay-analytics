@@ -7,11 +7,11 @@
   <meta name="description" content="Build your parlay like you would on a sportsbook, then track every leg live: scores, clocks, minutes and box score stats across NFL, NBA, college, MLB, NHL, soccer, UFC, tennis, golf and racing.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="assets/css/base.css?v=10">
-  <link rel="stylesheet" href="assets/css/drawer.css?v=10">
-  <link rel="stylesheet" href="assets/css/pages.css?v=10">
-  <script src="assets/js/config.js?v=10"></script>
-  <script src="assets/js/site.js?v=10"></script>
+  <link rel="stylesheet" href="assets/css/base.css?v=11">
+  <link rel="stylesheet" href="assets/css/drawer.css?v=11">
+  <link rel="stylesheet" href="assets/css/pages.css?v=11">
+  <script src="assets/js/config.js?v=11"></script>
+  <script src="assets/js/site.js?v=11"></script>
 </head>
 <body>
   <header class="site-header" id="site-header"></header>
@@ -24,8 +24,9 @@
       <div class="head-row">
         <div class="seg" role="tablist" aria-label="View">
           <button type="button" role="tab" data-view-tab="build" aria-selected="true">Build</button>
-          <button type="button" role="tab" data-view-tab="track" aria-selected="false">Track <span id="legCount"></span></button>
+          <button type="button" role="tab" data-view-tab="track" aria-selected="false">My slips <span id="legCount"></span></button>
           <button type="button" role="tab" data-view-tab="teams" aria-selected="false">Teams</button>
+          <button type="button" role="tab" data-view-tab="news" aria-selected="false">News</button>
         </div>
         <span class="live-pill" id="livePill"><span class="live-dot"></span><span id="liveText">No legs yet</span></span>
         <div class="head-btns">
@@ -37,22 +38,23 @@
 
     <div class="sheet sheet--page">
       <section id="buildView" class="build" aria-label="Build your parlay">
+        <p class="adding-to" id="addingTo"></p>
         <div id="board" class="board"></div>
         <aside id="slip" class="slip card" aria-label="Your slip"></aside>
       </section>
 
-      <section id="trackView" aria-label="Track your parlay" hidden>
-        <div id="trackSlips" class="track-slips"></div>
-        <div id="summary" class="summary card" hidden></div>
-        <div id="legs" class="legs"></div>
+      <section id="trackView" aria-label="My slips" hidden>
+        <div id="tickets" class="tickets"></div>
         <div id="trackEmpty" class="track-empty">
-          <h2>Nothing to track yet</h2>
-          <p class="muted">Add legs in Build. Each one shows up here with its live score, clock and stats.</p>
+          <h2>No slips yet</h2>
+          <p class="muted">Add legs in Build. Every slip shows up here together, with live scores, stats and odds for each leg.</p>
           <button type="button" class="btn" data-view="build">Build a parlay</button>
         </div>
       </section>
 
       <section id="teamsView" class="teams" aria-label="Teams, schedules and players" hidden></section>
+
+      <section id="newsView" class="news" aria-label="News and injuries" hidden></section>
     </div>
   </main>
 
@@ -61,7 +63,7 @@
 
   <footer class="site-footer" id="site-footer"></footer>
 
-  <script src="assets/js/sports.js?v=10"></script>
-  <script src="assets/js/app.js?v=10"></script>
+  <script src="assets/js/sports.js?v=11"></script>
+  <script src="assets/js/app.js?v=11"></script>
 </body>
 </html>
