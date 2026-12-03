@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Parlay Analytics</title>
-  <meta name="description" content="Build your parlay like you would on a sportsbook, then track every leg live: scores, clocks, minutes and box score stats across NFL, NBA, college, MLB, NHL, soccer, UFC, tennis, golf and racing.">
+  <meta name="description" content="Search any player, team or game, ask for stats in plain words, and build and track parlays across the NFL, NBA, college, MLB, NHL, soccer, UFC, tennis, golf and racing.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="assets/css/base.css?v=14">
-  <link rel="stylesheet" href="assets/css/drawer.css?v=14">
-  <link rel="stylesheet" href="assets/css/pages.css?v=14">
-  <script src="assets/js/config.js?v=14"></script>
-  <script src="assets/js/site.js?v=14"></script>
+  <link rel="stylesheet" href="assets/css/base.css?v=15">
+  <link rel="stylesheet" href="assets/css/drawer.css?v=15">
+  <link rel="stylesheet" href="assets/css/pages.css?v=15">
+  <script src="assets/js/config.js?v=15"></script>
+  <script src="assets/js/site.js?v=15"></script>
 </head>
 <body>
   <header class="site-header" id="site-header"></header>
@@ -21,6 +21,11 @@
 
     <div class="sheet sheet--page">
       <div id="leagueBar"></div>
+      <section id="homeView" aria-label="Home" hidden></section>
+      <section id="askView" class="answer" aria-label="Answer" aria-live="polite" hidden></section>
+      <section id="gameView" class="answer" aria-label="Game" hidden></section>
+      <section id="storyView" aria-label="Story" hidden></section>
+      <section id="athleteView" class="answer" aria-label="Athlete" hidden></section>
       <section id="trackView" aria-label="My parlays" hidden>
         <div id="tickets" class="tickets"></div>
         <div id="trackEmpty" class="track-empty">
@@ -42,8 +47,9 @@
 
   <footer class="site-footer" id="site-footer"></footer>
 
-  <script src="assets/js/sports.js?v=14"></script>
-  <script src="assets/js/tabs.js?v=14"></script>
-  <script src="assets/js/app.js?v=14"></script>
+  <script src="assets/js/sports.js?v=15"></script>
+  <script src="assets/js/tabs.js?v=15"></script>
+  <script src="assets/js/search.js?v=15"></script>
+  <script src="assets/js/app.js?v=15"></script>
 </body>
 </html>

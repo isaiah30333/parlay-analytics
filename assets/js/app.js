@@ -770,6 +770,7 @@
         <div class="match-more">
           ${mk(`data-mid="${m.mid}" data-market="prop"`, "Player props", "", "mk-text mk-main")}
           ${mk(`data-mid="${m.mid}" data-market="teamTotal" data-pick="${teams[0].id}"`, "Team totals", "", "mk-text")}
+          <a class="mk mk-text" href="${ext.gameHref(sport.key, board.league, m.eventId)}">Game stats</a>
         </div>
         ${board.draft?.mid === m.mid ? editorHTML(m) : ""}
       </div>`;
@@ -1257,7 +1258,7 @@
   // bar at the bottom of every sport: which parlay you're adding to, and a way to open it
   function renderSlip() {
     const bar = $("#slipBar");
-    bar.hidden = view === "track";
+    bar.hidden = /^(track|home|ask|story)$/.test(view);
     document.body.classList.toggle("has-bar", !bar.hidden);
     if (bar.hidden) return;
     if (board.replace) {
@@ -1379,7 +1380,7 @@
         <span class="tk-chev" aria-hidden="true">›</span>
       </button>
       ${ui.editing[sl.id] ? editRowHTML(leg) : ""}
-      ${open ? `<div class="tk-detail">${inj && (inj.long || inj.short) ? `<p class="inj-banner"><b>${esc(inj.status)}:</b> ${esc(inj.long || inj.short)}</p>` : ""}${legCard(leg, g, res)}</div>` : ""}
+      ${open ? `<div class="tk-detail">${inj && (inj.long || inj.short) ? `<p class="inj-banner"><b>${esc(inj.status)}:</b> ${esc(inj.long || inj.short)}</p>` : ""}${legCard(leg, g, res)}${leg.kind === "team" ? `<a class="link-btn" href="${ext.gameHref(leg.sport, leagueIdx(sportOf(leg), leg.path), leg.eventId)}">Game page →</a>` : ""}</div>` : ""}
     </li>`;
   }
 
@@ -1657,6 +1658,8 @@
   }
   function routeFromHash() {
     const h = location.hash;
+    const other = ext.route(h);   // home, questions, games, stories, athletes (search.js)
+    if (other) { if (other !== "game" && other !== "athlete") setLeague(board.sport, board.league); view = other; return; }
     let m = h.match(/^#(teams|team|player)\/([^/]+)(?:\/(\d+))?(?:\/([^/]+))?/);
     if (m) {
       setLeague(window.sportByKey(m[2])?.key || "nba", Number(m[3]));
@@ -1690,6 +1693,7 @@
     if (view === "props") renderTop();
     if (view === "teams") loadTeams();
     if (view === "news") renderNews();
+    ext.render(view);
   }
   function nav(hash) {
     if (location.hash !== hash) history.pushState(null, "", hash);
@@ -1787,17 +1791,18 @@
     }
     const d = new Date(e.date);
     return {
-      state: st.state, detail: st.shortDetail || "", date: d, ymd: ymdLocal(d),
+      id: String(e.id), state: st.state, detail: st.shortDetail || "", date: d, ymd: ymdLocal(d),
       dateTxt: d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }),
       vs: me.homeAway === "home" ? "vs" : "@", ms, os, res, season: e.seasonType?.name || "",
       opp: { id: String(op.team?.id ?? ""), abbr: op.team?.abbreviation || "", name: op.team?.displayName || op.team?.shortDisplayName || "", logo: op.team?.logos?.[0]?.href || op.team?.logo || "" },
     };
   }
   function schedRowHTML(g, cls = "") {
+    const open = ext.gameHref(tm.sport, tm.league, g.id);
     const right = g.state === "post"
-      ? `<b class="res res-${g.res}">${g.res}</b> <span class="mono">${esc(g.ms)}–${esc(g.os)}</span>`
+      ? `<a class="sched-open" href="${open}"><b class="res res-${g.res}">${g.res}</b> <span class="mono">${esc(g.ms)}–${esc(g.os)}</span> <span aria-hidden="true">›</span></a>`
       : g.state === "in"
-        ? `<span class="txt-live mono">${g.ms !== "" && g.os !== "" ? `${esc(g.ms)}–${esc(g.os)} · ` : "Live · "}${esc(g.detail)}</span>`
+        ? `<a class="sched-open txt-live mono" href="${open}">${g.ms !== "" && g.os !== "" ? `${esc(g.ms)}–${esc(g.os)} · ` : "Live · "}${esc(g.detail)} ›</a>`
         : `<span class="muted mono">${esc(g.date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))}</span><button type="button" class="mk mk-text mk-sm" data-bet-date="${g.ymd}">Bet</button>`;
     return `<div class="sched-row ${cls}">
       <span class="sched-date">${esc(g.dateTxt)}</span>
@@ -2077,7 +2082,7 @@
       return `<tr>
         <td class="nowrap">${esc(fmtD(r))}${r.prev ? ` <span class="muted small">prev</span>` : ""}</td>
         <td class="nowrap"><button type="button" class="team-link log-opp" ${r.opp.id ? teamLink(tm.sport, tmPath(), r.opp.id) : ""}>${esc(r.atVs)} ${r.opp.logo ? `<img src="${esc(r.opp.logo)}" alt="" loading="lazy">` : ""}${esc(r.opp.abbreviation || "")}</button></td>
-        <td class="nowrap">${r.result ? `<b class="res res-${esc(r.result)}">${esc(r.result)}</b> ` : ""}<span class="mono">${esc(r.score)}</span></td>
+        <td class="nowrap"><a class="sched-open" href="${ext.gameHref(tm.sport, tm.league, r.id)}">${r.result ? `<b class="res res-${esc(r.result)}">${esc(r.result)}</b> ` : ""}<span class="mono">${esc(r.score)}</span> ›</a></td>
         <td><span class="pill ${cls}">${v}</span></td>
         ${cols.map(([n]) => `<td class="mono">${esc(r.raw[n] ?? "")}</td>`).join("")}
       </tr>`;
@@ -2197,6 +2202,7 @@
       else if (view === "track") { syncOdds(); renderTrack(); }
       else if (view === "hot") renderHot();
       else if (view === "props") renderTop();
+      else ext.render(view);
     }, 250);
   }
   const roleCache = {};
@@ -2297,10 +2303,12 @@
         ${it.date ? `<div class="muted small">${esc(ago(it.date))}</div>` : ""}</div>
       <span class="pill ${injClass(it.status)}">${esc(it.status)}</span>
     </div>`;
+  const newsMem = {};   // stories already loaded, so videos (which have no story feed) still open here
+  const storyId = (a) => { const id = String(a.id || (a.links?.web?.href || "").match(/\/id\/(\d+)/)?.[1] || ""); if (id) newsMem[id] = a; return id; };
   const newsItem = (a, flag) => {
     const img = (a.images || [])[0]?.url;
-    const href = a.links?.web?.href || "#";
-    return `<a class="news-item" href="${esc(href)}" target="_blank" rel="noopener">
+    const id = storyId(a);
+    return `<a class="news-item" href="${id ? `#story/${id}` : esc(a.links?.web?.href || "#")}">
       ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="news-noimg"></span>`}
       <div><h4>${esc(a.headline || "")}</h4><p>${esc(a.description === a.headline ? "" : String(a.description || "").replace(/^[—–-]\s*/, ""))}</p>
       <span class="muted small">${esc(ago(a.published))}${flag ? ` · <b class="txt-live">${esc(flag)}</b>` : ""}</span></div></a>`;
@@ -2557,7 +2565,7 @@
 
   // golf, racing, tennis, UFC: form comes from the league's past results
   const ago10 = (days) => apiDate(addDays(ymdLocal(), -days));
-  const PAST_DAYS = { "golf/pga": 170, "golf/lpga": 200, "golf/liv": 330, "racing/f1": 330, "racing/nascar-premier": 330, "mma/ufc": 1000, "tennis/atp": 75, "tennis/wta": 75 };
+  const PAST_DAYS = { "golf/pga": 170, "golf/lpga": 200, "golf/liv": 330, "racing/f1": 330, "racing/nascar-premier": 330, "mma/ufc": 1000, "tennis/atp": 200, "tennis/wta": 200 };
   function results(sport, path) {
     const key = path + "|results";
     if (hotCache[key]) return hotCache[key];
@@ -2585,7 +2593,7 @@
         if (stateOf(comp, e) !== "post" || /doubles/i.test(comp._group || "")) return;
         const [a, b] = comp.competitors || [];
         if (!a || !b || a.winner === b.winner) return;   // draws and no-contests don't count
-        [[a, b], [b, a]].forEach(([x, y]) => add(x, { date: comp.date || e.date, v: x.winner ? 1 : 0, label: y.athlete?.displayName || "", record: x.records?.[0]?.summary, cls: comp.type?.abbreviation || "" }));
+        [[a, b], [b, a]].forEach(([x, y]) => add(x, { date: comp.date || e.date, v: x.winner ? 1 : 0, label: y.athlete?.displayName || "", oid: String(y.id), oflag: y.athlete?.flag?.href || "", record: x.records?.[0]?.summary, cls: comp.type?.abbreviation || "" }));
       });
     });
     const list = Object.values(by);
@@ -2596,15 +2604,16 @@
     const all = results(sport, path);
     if (!all) return { wait: true };
     const field = sport.kind === "field", ufc = sport.kind === "fight";
+    const newest = Math.max(0, ...all.map((p) => +new Date(p.rows[0].date)));
     const list = all.map((p) => {
       const rows = p.rows.slice(0, 10), vals = rows.map((r) => r.v);
       return { ...p, n: rows.length, l5: mean(vals.slice(0, 5)), l10: mean(vals), chips: rows.slice().reverse(), last: rows[0].date, wins5: vals.slice(0, 5).filter(Boolean).length, wins: vals.filter(Boolean).length };
-    }).filter((p) => p.n >= (ufc ? 4 : 5) && Date.now() - new Date(p.last) < (ufc ? 365 : 200) * 864e5);
+    }).filter((p) => p.n >= (ufc ? 4 : 5) && Date.now() - new Date(p.last) < (ufc ? 365 : 200) * 864e5 && (sport.kind !== "tennis" || newest - new Date(p.last) < 45 * 864e5));
     if (field) list.sort((a, b) => a.l5 - b.l5);
     else list.sort((a, b) => b.wins5 / Math.min(5, b.n) - a.wins5 / Math.min(5, a.n) || b.wins - a.wins || new Date(b.last) - new Date(a.last));
     return { list };
   }
-  const espnPage = (path, id) => `https://www.espn.com/${{ golf: "golf/player", tennis: "tennis/player", mma: "mma/fighter" }[path.split("/")[0]] || (path === "racing/f1" ? "f1/driver" : "racing/driver")}/_/id/${id}`;
+  const athletePage = (id) => `#athlete/${board.sport}/${board.league}/${id}`;
 
   function renderHot() {
     const el = $("#hotView");
@@ -2637,7 +2646,7 @@
       const field = sport.kind === "field";
       const rec = (k) => `${p.chips.slice(-k).filter((x) => x.v).length}–${p.chips.slice(-k).filter((x) => !x.v).length}`;
       const n5 = Math.min(5, p.n);
-      return `<a class="hot-card card" href="${espnPage(path, p.id)}" target="_blank" rel="noopener">
+      return `<a class="hot-card card" href="${athletePage(p.id)}">
         <span class="hot-top">${face(p.name, p.src, p.flag, "face-lg")}<span class="hot-id"><b>${esc(p.name)}</b>${sport.kind === "fight" && p.rows[0].record ? `<span class="mono">${esc(p.rows[0].record)}</span>` : ""}</span></span>
         <span class="hot-chips">${p.chips.map((x, i) => `<i class="${i >= p.n - 5 ? "on" : ""} ${field ? (x.v <= 3 ? "w" : "") : x.v ? "w" : "l"}" title="${esc(x.label)}">${field ? x.v : x.v ? "W" : "L"}</i>`).join("")}</span>
         <span class="hot-nums"><span><em>${field ? "Avg finish, last 5" : `Last ${n5}`}</em><b class="mono">${field ? f1(p.l5) : rec(5)}</b></span>${p.n > 5 ? `<span><em>Last ${p.n}</em><b class="mono dim">${field ? f1(p.l10) : rec(10)}</b></span>` : ""}</span>
@@ -2812,20 +2821,22 @@
     if (!groups.some((g) => g.list.length)) return `<p class="muted pad">No ${esc(tmLabel())} rankings right now.</p>`;
     return groups.filter((g) => g.list.length).map((g) => `<section class="conf"><h3 class="conf-name">${esc(g.name)}</h3><div class="face-grid">${g.list.map((p) => {
       const inner = `<span class="tile-rank mono">${p.rank}</span>${p.team ? `<span class="face face-xl"><span class="face-img" style="background:#${esc(p.color || "888")};color:#fff">${esc(initials(p.name))}</span></span>` : face(p.name, p.src, p.flag, "face-xl")}<b>${esc(p.name)}</b><span class="face-sub mono">${esc(p.sub)}</span>`;
-      return p.team ? `<div class="face-tile">${inner}</div>` : `<a class="face-tile" href="${espnPage(path, p.id)}" target="_blank" rel="noopener">${inner}</a>`;
+      return p.team ? `<div class="face-tile">${inner}</div>` : `<a class="face-tile" href="${athletePage(p.id)}">${inner}</a>`;
     }).join("")}</div></section>`).join("");
   }
 
   // ============================================================ RENDER: all
   function renderAll() {
     const track = view === "track";
-    ["track", "build", "hot", "props", "teams", "news"].forEach((v) => ($(`#${v}View`).hidden = view !== v));
+    ["home", "ask", "game", "story", "athlete", "track", "build", "hot", "props", "teams", "news"].forEach((v) => ($(`#${v}View`).hidden = view !== v));
     const nOpen = state.slips.filter((sl) => sl.legs.length).length;
-    window.PATabs?.set(track ? "parlays" : board.sport, nOpen);
+    const open = /^(home|ask|story)$/.test(view);   // pages that don't belong to one sport
+    window.PATabs?.set(track ? "parlays" : view === "home" ? "home" : open ? "" : board.sport, nOpen);
+    document.body.classList.toggle("no-hsearch", view === "home" || view === "ask");
     renderHead();
     const sport = curSport();
     const lb = $("#leagueBar");
-    lb.innerHTML = !track && sport.leagues && !(view === "teams" && tm.mode !== "list") ? leagueNav(sport, board.league) : "";
+    lb.innerHTML = !track && !ext.has(view) && sport.leagues && !(view === "teams" && tm.mode !== "list") ? leagueNav(sport, board.league) : "";
     lb.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
     renderSlip();
     if (track) renderTrack();
@@ -2834,19 +2845,23 @@
   function renderHead() {
     const sport = curSport();
     const anyLive = Object.values(games).some((g) => g.state === "in");
-    const html = view === "track"
+    const tabOf = { game: "build", athlete: "teams" }[view] || view;
+    const html = view === "home" ? `<div class="hm-hero"><h1 class="h-page">Ask about any player, team or game</h1>${window.PATabs.searchBox("", true)}</div>`
+      : view === "ask" ? `<div class="hm-hero">${window.PATabs.searchBox(ext.ask.q, true)}</div>`
+      : view === "story" ? `<div class="ph-row"><button type="button" class="btn btn-ghost btn-sm" data-back>‹ Back</button></div>`
+      : view === "track"
       ? `<div class="ph-row"><h1 class="h-page">My Parlays</h1>
           ${allLegs().length && lastUpdate ? `<span class="live-pill" data-state="${anyLive ? "live" : ""}"><span class="live-dot"></span>${anyLive ? "Live" : "Updated"} ${lastUpdate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>` : ""}
           <button type="button" class="btn btn-sm ph-new" data-slip-add>+ New parlay</button></div>`
       : `<div class="ph-row"><span class="ph-logo"><img src="${esc(sport.logo)}" alt=""></span><h1 class="h-page">${esc(sport.label)}</h1>
           <button type="button" class="icon-btn ph-refresh" id="refreshBtn" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6"/></svg></button></div>
          <div class="head-row"><div class="seg" role="tablist" aria-label="${esc(sport.label)}">${subTabs(sport).map(([v, l]) =>
-           `<button type="button" role="tab" data-view="${v}" aria-selected="${v === view}">${esc(l)}</button>`).join("")}</div></div>`;
+           `<button type="button" role="tab" data-view="${v}" aria-selected="${v === tabOf}">${esc(l)}</button>`).join("")}</div></div>`;
     if (html === headHTML) return;
     headHTML = html;
     const el = $("#pageHead");
     el.innerHTML = html;
-    document.title = `${view === "track" ? "My Parlays" : sport.label} · Parlay Analytics`;
+    document.title = view === "home" ? "Parlay Analytics" : `${view === "track" ? "My Parlays" : view === "ask" ? ext.ask.q || "Search" : view === "story" ? "Story" : sport.label} · Parlay Analytics`;
     const on = el.querySelector('.seg [aria-selected="true"]');
     if (on) on.parentNode.scrollLeft = on.offsetLeft - 40;
   }
@@ -2867,6 +2882,7 @@
     const t = e.target.closest("button, [data-act]");
     if (!t) return;
     if (t.dataset.view) return setView(t.dataset.view);
+    if (t.hasAttribute("data-back")) return history.length > 1 ? history.back() : nav("#home");
     if (t.dataset.teamLink) {
       const [sk, path, id] = t.dataset.teamLink.split("|");
       const sp = window.sportByKey(sk);
@@ -2981,6 +2997,7 @@
       if (view === "build") return loadBoard();
       Object.keys(cache).forEach((k) => delete cache[k]);
       [lineCache, injCache, roleCache, upCache, hotCache].forEach((o) => Object.keys(o).forEach((k) => delete o[k]));
+      ext.clear();
       return loadView();
     }
   });
@@ -3131,10 +3148,17 @@
     catch (_) { prompt("Copy this link:", url); }
   }
 
+  const ext = window.PASearch({
+    $, esc, face, headshot, getJSON, loadQ, enqueue, parseLog, logVal, propsFor, propOf, FAMILIES, SPORTS, urls, teamLink, playerLink, fmtWhen, fmtOdds, fmtLine, API, num0,
+    availableProps, injuriesFor, injImpact, injRow, leaders, results, ago, normSummary, awayHome, teamOf, ymdLocal, NEWS_URL, storyId, newsMem, setLeague, nav, cache,
+    redraw: rolesChanged, view: () => view,
+    injPending: (path) => { const c = load(INJ_URL(path)); return !c.data && !c.err; },
+    needInjuries: (path) => { const c = load(INJ_URL(path)); if (!c.data && !c.err) c.p.then(rolesChanged, () => {}); },
+    replace: (hash) => { history.replaceState(null, "", hash); show(); },
+  });
+
   // ================================================================= start
   if (location.hash.startsWith("#p=")) { save(); history.replaceState(null, "", "#parlays"); }
-  // first visit (nothing saved yet): open the last sport instead of an empty list
-  if (!location.hash && !allLegs().length) history.replaceState(null, "", hashFor("build"));
   show();
   if (allLegs().length) refresh();
 })();

@@ -1,6 +1,6 @@
 /* =====================================================================
    TAB BAR — one row of tabs under the header on every page:
-   My Parlays, one tab per sport (its logo), Dashboards.
+   Home, Parlays, one tab per sport (its logo), Dashboards. Also the header search box.
    app.js calls PATabs.set(key, count) to highlight the open tab.
    ===================================================================== */
 (function () {
@@ -9,6 +9,11 @@
   const base = onDash ? "index.html" : "";
   const TICKET = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5z"/><path d="M14 5v2.5M14 10.7v2.6M14 16.5V19"/></svg>';
   const GRID = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V4M16 20v-7M21 20H3"/></svg>';
+  const HOUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>';
+  // the search box: in the header of every page, and large on the home page (search.js answers it)
+  const ASK = "Ask a question, or find a player, team or game";
+  const searchBox = (q, big) => `<form class="ask ${big ? "ask-big" : ""}" data-ask-form role="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
+    <input type="search" name="q" value="${String(q || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}" placeholder="${big ? ASK : "Search"}" autocomplete="off" aria-label="${ASK}" enterkeyhint="search">${big ? '<button type="submit" class="btn btn-sm">Search</button>' : ""}<div class="ask-drop" hidden></div></form>`;
   const tab = (key, href, label, inner, cls) =>
     `<a class="tab ${cls || ""}" data-tab="${key}" href="${href}"><span class="tab-img">${inner}</span><span class="tab-label">${label}</span></a>`;
 
@@ -20,10 +25,12 @@
     nav.className = "tabbar";
     nav.setAttribute("aria-label", "Parlays and sports");
     nav.innerHTML = `<div class="container tabbar-in">
-      ${tab("parlays", base + "#parlays", "My Parlays", TICKET + '<b class="tab-n" hidden></b>', "tab-ico")}
+      ${tab("home", base + "#home", "Home", HOUSE, "tab-ico")}
+      ${tab("parlays", base + "#parlays", "Parlays", TICKET + '<b class="tab-n" hidden></b>', "tab-ico")}
       ${window.SPORTS.map((s) => tab(s.key, `${base}#${s.key}`, s.label, `<img src="${s.logo}" alt="">`)).join("")}
       ${tab("dash", "dashboards.html", "Dashboards", GRID, "tab-ico")}</div>`;
     head.appendChild(nav);
+    head.querySelector(".header-actions").insertAdjacentHTML("beforebegin", `<div class="head-search">${searchBox("")}</div>`);
     set(cur.key, cur.count);
   }
   let last = null;
@@ -39,7 +46,13 @@
     if (on && key !== last) bar.scrollTo({ left: on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2, behavior: last ? "smooth" : "auto" });
     last = key;
   }
-  window.PATabs = { set };
+  window.PATabs = { set, searchBox };
+  if (onDash) document.addEventListener("submit", (e) => {
+    if (!e.target.matches("[data-ask-form]")) return;
+    e.preventDefault();
+    const q = e.target.elements.q.value.trim();
+    if (q) location.href = "index.html#ask/" + encodeURIComponent(q);
+  });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", render);
   else render();
 })();

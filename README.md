@@ -22,8 +22,16 @@ Boxing isn't included because ESPN has no feed for it.
 
 ## How it works
 
-One tab bar runs across every page: **My Parlays**, one tab per sport, and **Dashboards**. Every tab has its own address (`#parlays`, `#nba`, `#nba/hot`, `#soccer/3/teams`), so links and the back button work.
+One tab bar runs across every page: **Home**, **Parlays**, one tab per sport, and **Dashboards**. A search box is in the header of every page. Every tab has its own address (`#parlays`, `#nba`, `#nba/hot`, `#soccer/3/teams`), so links and the back button work.
 
+- **Home:** the search box, example questions, today's games and top stories.
+- **Search and questions** (`#ask/...`): type a player, team, game or a question. Questions are matched by rules, not AI. It understands:
+  - player vs team ("Curry stats against the Lakers"), player vs player ("Curry vs Kyrie"), team vs team ("Chiefs vs Bills")
+  - a stat, a line and a span ("Jokic over 9.5 assists last 20 games", "Judge career home runs")
+  - league leaders ("most rushing yards in the NFL") and injuries ("is Curry playing tonight", "Heat injuries")
+  - Answers add up every game ESPN logs for the player, playoffs included and All-Star games left out. Soccer covers this season only. Retired players aren't in ESPN's search.
+- **Game pages** (`#game/...`): score by period, a recap written from the box score, how the spread, total and moneyline landed, top performers, team stats, scoring plays and the full box score. Upcoming games show lines, season leaders and injuries.
+- **Story pages** (`#story/...`): headline, photo, summary, and the players and teams in the story. The full text stays on ESPN, linked. Game recaps open the game page.
 - **My Parlays:** each parlay is its own ticket with live status, scores, player lines, odds, injury flags and payout. Tap a leg for the box score. **Edit** changes lines, stats, odds and stake; **Switch player** reopens a leg in its game; **Share** copies a link that adds the parlay for whoever opens it. Finished parlays move under Settled.
 - **Each sport has its own sections:**
   - **Games** (Fights, Matches, Event): tap a line to add it to the open parlay, tap again to remove it. The bar at the bottom picks which parlay you're adding to. Player props list starters first and fill in the DraftKings line and price. Finished games are hidden, and days without games are skipped.
@@ -41,7 +49,8 @@ One tab bar runs across every page: **My Parlays**, one tab per sport, and **Das
 - `assets/js/site.js`, `assets/css/base.css`, `assets/css/drawer.css`: copied from the personal site template. Keep them in sync by copying, not editing.
 - `assets/js/sports.js`: each sport's ESPN path and its prop list. Add a sport or prop here.
 - `assets/js/tabs.js`: the tab bar shared by both pages
-- `assets/js/app.js`: everything on the main page: routes, games, bet editor, parlays, grading, hot players, top props, teams, news
+- `assets/js/search.js`: home, the question engine, and the answer, game, story and athlete pages. Add stat words in `STATS`, nicknames in `ALIAS`, example questions in `EX`.
+- `assets/js/app.js`: everything else on the main page: routes, games, bet editor, parlays, grading, hot players, top props, teams, news
 - `assets/css/pages.css`: page styles
 - `dashboards.html`, `assets/js/dashboards.js`, `assets/css/dashboards.css`: the Dashboards page. Chart colors are the validated reference palette (light and dark steps) defined at the top of `dashboards.css`.
 
