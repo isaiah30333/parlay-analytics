@@ -30,17 +30,28 @@ One tab bar runs across every page: **Home**, **Parlays**, one tab per sport, an
   - a stat, a line and a span ("Jokic over 9.5 assists last 20 games", "Judge career home runs")
   - league leaders ("most rushing yards in the NFL") and injuries ("is Curry playing tonight", "Heat injuries")
   - Answers add up every game ESPN logs for the player, playoffs included and All-Star games left out. Soccer covers this season only. Retired players aren't in ESPN's search.
-- **Game pages** (`#game/...`): score by period, a recap written from the box score, how the spread, total and moneyline landed, top performers, team stats, scoring plays and the full box score. Upcoming games show lines, season leaders and injuries.
+- **Match pages** (`#game/...`, `#bout/...` for UFC and tennis): click anywhere on a match. Everything on the page is about that match:
+  - **Matchup** (before and during): one-tap lines, our number against the DraftKings line, a side-by-side of efficiency, schedule strength, form, rest and injuries, and schedule spots. **Recap** after.
+  - **Hot players:** both teams' main players, heating up and cooling off.
+  - **Props:** every player line, with the case for and against each one.
+  - **Box score** and **News** for the two teams.
 - **Story pages** (`#story/...`): headline, photo, summary, and the players and teams in the story. The full text stays on ESPN, linked. Game recaps open the game page.
-- **My Parlays:** each parlay is its own ticket with live status, scores, player lines, odds, injury flags and payout. Tap a leg for the box score. **Edit** changes lines, stats, odds and stake; **Switch player** reopens a leg in its game; **Share** copies a link that adds the parlay for whoever opens it. Finished parlays move under Settled.
+- **My Parlays:** each parlay is its own ticket with live status, scores, player lines, odds, injury flags and payout. Tap a leg for the box score. **Edit** changes lines, stats, odds and stake; **Switch player** reopens a leg in its game; **Share** copies a link that adds the parlay for whoever opens it. **Delete** (with undo) or **Move to history** when you're done. History keeps each result and shows your record, net, and how often you beat the closing line.
 - **Each sport has its own sections:**
-  - **Games** (Fights, Matches, Event): tap a line to add it to the open parlay, tap again to remove it. The bar at the bottom picks which parlay you're adding to. Player props list starters first and fill in the DraftKings line and price. Finished games are hidden, and days without games are skipped.
+  - **Games** (Fights, Matches, Event): tap a line to add it to the open parlay, tap again to remove it. A short note shows which parlay it went to, with a way to move it or undo, then disappears. Player props list starters first and fill in the DraftKings line and price. Finished games are hidden, and days without games are skipped.
   - **Hot players:** the league's leaders in a stat whose last 5 games beat their last 10. Players who are out are left off. Golf and racing use average finish, tennis and UFC use win-loss.
   - **Top props:** players in the next games, ranked by how many bets DraftKings offers on them, with lines, prices, and how often they cleared each line in their last 10. No public source counts bets per player, so this is the stand-in for "most bet". College sports have no prop feed and show season leaders.
   - **Teams:** logos in standings order, then each team's schedule, roster and news, then each player's game log and hit rate. UFC, tennis, golf and racing show fighters, rankings or standings with photos.
   - **News:** headlines, and the injury report with impact ratings (player's role on his team x how likely he is to miss).
 - **Dashboards** (`dashboards.html`): build your own boards from panels: scores, odds, standings, team results, player game logs, comparisons, leaders, your parlay, notes. Resize, drag, duplicate, share, export.
 - Refreshes every 20 seconds while anything is live. Parlays are saved in the browser.
+
+## How the numbers work (`assets/js/edge.js`)
+
+- **Our number** (NBA, WNBA, NFL): each team's rating, adjusted for opponents faced and pulled toward average early in the season, plus home edge, back-to-backs and injuries. NBA ratings use points per game margin; NFL ratings are half point margin and half the margin their net yards per play would normally produce. The constants are in `MODEL`. It's a simple model, so a gap under 2.5 points (2 in the NFL) is called too close.
+- **Injury points** are estimates from scoring and minutes (NBA) or role (NFL), times the chance he sits, times how much of the season he has played.
+- **Prop checks:** volume (minutes, targets, carries, ice time), what the opponent allows, pace, blowout risk or game script, results with a key teammate out, recent form, what the price implies after removing the book's cut, and line movement.
+- **Not free anywhere, so not shown:** public betting percentages, other sportsbooks' prices, EPA, expected goals and positional matchups.
 
 ## Files
 
@@ -49,6 +60,7 @@ One tab bar runs across every page: **Home**, **Parlays**, one tab per sport, an
 - `assets/js/site.js`, `assets/css/base.css`, `assets/css/drawer.css`: copied from the personal site template. Keep them in sync by copying, not editing.
 - `assets/js/sports.js`: each sport's ESPN path and its prop list. Add a sport or prop here.
 - `assets/js/tabs.js`: the tab bar shared by both pages
+- `assets/js/edge.js`: power ratings, rest spots, injury pricing, prop checks and the flags on game cards
 - `assets/js/search.js`: home, the question engine, and the answer, game, story and athlete pages. Add stat words in `STATS`, nicknames in `ALIAS`, example questions in `EX`.
 - `assets/js/app.js`: everything else on the main page: routes, games, bet editor, parlays, grading, hot players, top props, teams, news
 - `assets/css/pages.css`: page styles
