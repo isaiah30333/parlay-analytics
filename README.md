@@ -22,15 +22,17 @@ Boxing isn't included because ESPN has no feed for it.
 
 ## How it works
 
-- **Build:** pick a sport and date, then tap a line. Moneyline, spread, and total lines and odds are pre-filled from the DraftKings numbers ESPN publishes, when available. Adjust them to match your sportsbook. Player prop lines are typed in.
-- **Slip:** shows each leg's live status, the combined parlay odds, and the payout for your stake (once every leg has odds).
-- **My slips:** every slip on one page as a ticket. Legs are grouped rows with live status, the live score or player line, odds, and injury flags; tap a leg for the full box score. **Edit slip** changes a leg's line, side, stat or odds in place, **Switch player / Change bet** reopens it in the builder, and **+ Add legs** adds to that slip. Market odds (ESPN's DraftKings numbers) follow the line until the game starts and fill in legs left blank; once a game is live the closing number stays, since ESPN drops odds during games.
-- **Track (per leg detail):** one card per leg, with the score, clock, line score, and down and distance (football) or count and runners (baseball). Prop cards add the full stat line with the bet's stats highlighted, plus on-floor / on-ice status. Fights, tennis, golf, and races get their own cards.
-- **News:** headlines and the injury report for any league, with impact ratings (High / Medium / Low, from the player's season role on his team × how likely he is to miss), a key-injuries-only filter, and an "Affects your slips" box for injured prop players and injured players on teams you bet. Team pages have a News & injuries tab.
-- **Teams:** league-logo buttons lead to standings for every league, including all FBS and Division I college teams. Tap a team logo for its full season schedule (results, live game, upcoming games with a **Bet** button), last-10 form and roster. Team logos are clickable everywhere on the site.
-- **Players:** tap a player on a roster, or **Last 10 games** on a prop card, for their game log: hit rate against any line over the last 10 and last 5 games, averages, a bar chart of the last 10 games against the line, and the full stat table. In the bet editor, picking a player shows their last 10 results for the chosen stat right away.
-- **Dashboards** (`dashboards.html`): build your own boards from panels. Each panel is a data source (live scores, odds board, standings, team results, player game log, compare up to five players, team leaders, your parlay, or a note) shown as a table, bar chart, line chart, ranked bars, big numbers, cards or a list. Panels can be resized (S/M/L/Full), dragged to reorder, duplicated and edited. Several dashboards at once, auto-refresh (30 sec to 5 min), templates, export/import as a file, and a share link that adds the dashboard for whoever opens it. Saved in the browser.
-- Refreshes every 20 seconds while anything is live. The slip is saved in the browser, and **Share** copies a link to it.
+One tab bar runs across every page: **My Parlays**, one tab per sport, and **Dashboards**. Every tab has its own address (`#parlays`, `#nba`, `#nba/hot`, `#soccer/3/teams`), so links and the back button work.
+
+- **My Parlays:** each parlay is its own ticket with live status, scores, player lines, odds, injury flags and payout. Tap a leg for the box score. **Edit** changes lines, stats, odds and stake; **Switch player** reopens a leg in its game; **Share** copies a link that adds the parlay for whoever opens it. Finished parlays move under Settled.
+- **Each sport has its own sections:**
+  - **Games** (Fights, Matches, Event): tap a line to add it to the open parlay, tap again to remove it. The bar at the bottom picks which parlay you're adding to. Player props list starters first and fill in the DraftKings line and price. Finished games are hidden, and days without games are skipped.
+  - **Hot players:** the league's leaders in a stat whose last 5 games beat their last 10. Players who are out are left off. Golf and racing use average finish, tennis and UFC use win-loss.
+  - **Top props:** players in the next games, ranked by how many bets DraftKings offers on them, with lines, prices, and how often they cleared each line in their last 10. No public source counts bets per player, so this is the stand-in for "most bet". College sports have no prop feed and show season leaders.
+  - **Teams:** logos in standings order, then each team's schedule, roster and news, then each player's game log and hit rate. UFC, tennis, golf and racing show fighters, rankings or standings with photos.
+  - **News:** headlines, and the injury report with impact ratings (player's role on his team x how likely he is to miss).
+- **Dashboards** (`dashboards.html`): build your own boards from panels: scores, odds, standings, team results, player game logs, comparisons, leaders, your parlay, notes. Resize, drag, duplicate, share, export.
+- Refreshes every 20 seconds while anything is live. Parlays are saved in the browser.
 
 ## Files
 
@@ -38,7 +40,8 @@ Boxing isn't included because ESPN has no feed for it.
 - `assets/js/config.js`: name, colors, fonts, header photo (same template as isaiah30333.github.io)
 - `assets/js/site.js`, `assets/css/base.css`, `assets/css/drawer.css`: copied from the personal site template. Keep them in sync by copying, not editing.
 - `assets/js/sports.js`: each sport's ESPN path and its prop list. Add a sport or prop here.
-- `assets/js/app.js`: board, bet editor, slip, grading, live tracking
+- `assets/js/tabs.js`: the tab bar shared by both pages
+- `assets/js/app.js`: everything on the main page: routes, games, bet editor, parlays, grading, hot players, top props, teams, news
 - `assets/css/pages.css`: page styles
 - `dashboards.html`, `assets/js/dashboards.js`, `assets/css/dashboards.css`: the Dashboards page. Chart colors are the validated reference palette (light and dark steps) defined at the top of `dashboards.css`.
 
@@ -57,6 +60,10 @@ All data comes from ESPN's public site API (`site.api.espn.com`), called from th
 - College scoreboards need `groups=80` (FBS) or `groups=50` (Division I) to list every game, not only featured ones.
 - Golf grading uses the tournament's status, because ESPN marks the competition final at the end of each round.
 - Team lists come from the standings feed (`/apis/v2/.../standings`), because `/teams` has no CORS header. Game logs and player bios come from `site.web.api.espn.com/apis/common/v3`.
+- Player prop lines: `sports.core.api.espn.com/v2/sports/{sport}/leagues/{league}/events/{id}/competitions/{id}/odds/100/propBets` (100 = DraftKings). Over/under markets come as two entries, over first. "Milestones" are 15+, 20+ and so on. NBA, WNBA, NHL, MLB and soccer have prices; NFL has lines only; college has none.
+- Past results with `scoreboard?dates=from-to` work for at most a year per request, and not for future dates.
+- ESPN's UFC rankings feed is years out of date, so fighters are ranked from actual results. The NASCAR news feed is empty.
+- Headshots go through ESPN's image resizer (`/combiner/i?img=`), about 20 KB instead of 240 KB. Soccer has no headshots, so the club crest is shown.
 - Prop player picker: starters come from the game's box score when it has one, else from depth charts (`site.web.api.espn.com/.../depthcharts`, NFL, NBA, NHL, MLB), else players are sorted by season production. Stat buttons are chosen by position (`propsFor` in `app.js`).
 - Game logs reuse stat names across roles, so `CAT_NEEDS` in `app.js` limits pitching and defensive props to players whose log has that role's columns.
 

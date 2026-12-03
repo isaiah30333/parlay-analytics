@@ -204,7 +204,7 @@
     player: { label: "Player game log", desc: "One player's stat game by game, against a line", vizzes: ["bar", "line", "table", "single"], fields: ["lg", "team", "player", "stat", "n", "line"], ttl: 300000 },
     compare: { label: "Compare players", desc: "Up to five players on the same stat", vizzes: ["hbar", "line", "table"], fields: ["lg", "players", "stat", "n"], ttl: 300000 },
     leaders: { label: "Team leaders", desc: "A team's players ranked by a season stat", vizzes: ["hbar", "table"], fields: ["lg", "team", "leader"], ttl: 600000 },
-    parlay: { label: "My parlay", desc: "The slip you're building on the Parlay page", vizzes: ["list"], fields: [], ttl: 0 },
+    parlay: { label: "My parlay", desc: "The parlay you're building", vizzes: ["list"], fields: [], ttl: 0 },
     note: { label: "Note", desc: "Your own text: a plan, a reminder, a lean", vizzes: ["text"], fields: ["text"], ttl: 0 },
   };
   const VIZ_LABEL = { cards: "Cards", table: "Table", hbar: "Ranked bars", bar: "Bar chart", line: "Line chart", single: "Big numbers", list: "List", text: "Text" };
@@ -691,7 +691,7 @@
       // the open slip (saves hold several slips; older saves held one)
       const sl = Array.isArray(s?.slips) ? s.slips.find((x) => x.id === s.active) || s.slips[0] : s;
       const legs = sl?.legs || [];
-      if (!legs.length) return `<div class="pad"><p class="muted small">${esc(sl?.name || "Your slip")} is empty.</p><a class="btn btn-sm" href="index.html">Build a parlay</a></div>`;
+      if (!legs.length) return `<div class="pad"><p class="muted small">${esc(sl?.name || "Your parlay")} is empty.</p><a class="btn btn-sm" href="index.html#nfl">Build a parlay</a></div>`;
       const fam = (l) => FAMILIES[(window.sportByKey(l.sport) || {}).family];
       const txt = (l) => {
         const ou = `${l.side === "under" ? "Under" : "Over"} ${l.line}`;
@@ -715,8 +715,8 @@
       const dec = allOdds ? legs.reduce((a, l) => a * toDec(l.odds), 1) : null;
       const am = dec ? (dec >= 2 ? Math.round((dec - 1) * 100) : Math.round(-100 / (dec - 1))) : null;
       const stake = Number(sl.stake) || 10;
-      return `${sl?.name ? `<p class="viz-note top">${esc(sl.name)}${s.slips?.length > 1 ? ` · ${s.slips.length} slips saved` : ""}</p>` : ""}<ul class="leg-list">${legs.map((l) => `<li><span class="tag">${esc(l.sportLabel || "")}</span><span class="ll-main">${esc(txt(l))}</span><span class="muted small">${esc(l.matchup || "")}</span>${l.odds != null ? `<span class="mono">${esc(fmtOdds(l.odds))}</span>` : ""}</li>`).join("")}</ul>
-        <div class="ll-foot"><span>${legs.length} legs${am != null ? ` · <b class="mono">${fmtOdds(am)}</b> · $${stake} pays <b class="mono">$${(stake * dec).toFixed(2)}</b>` : ""}</span><a class="link-btn" href="index.html">Track live →</a></div>`;
+      return `${sl?.name ? `<p class="viz-note top">${esc(String(sl.name).replace(/^Slip (\d+)$/, "Parlay $1"))}${s.slips?.length > 1 ? ` · ${s.slips.length} parlays saved` : ""}</p>` : ""}<ul class="leg-list">${legs.map((l) => `<li><span class="tag">${esc(l.sportLabel || "")}</span><span class="ll-main">${esc(txt(l))}</span><span class="muted small">${esc(l.matchup || "")}</span>${l.odds != null ? `<span class="mono">${esc(fmtOdds(l.odds))}</span>` : ""}</li>`).join("")}</ul>
+        <div class="ll-foot"><span>${legs.length} legs${am != null ? ` · <b class="mono">${fmtOdds(am)}</b> · $${stake} pays <b class="mono">$${(stake * dec).toFixed(2)}</b>` : ""}</span><a class="link-btn" href="index.html#parlays">Track live →</a></div>`;
     },
 
     note(p) {

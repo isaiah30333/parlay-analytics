@@ -10,10 +10,7 @@ window.SITE = {
   email: "",
   linkedin: "",
 
-  nav: [
-    { label: "Parlay",     href: "index.html" },
-    { label: "Dashboards", href: "dashboards.html" }
-  ],
+  nav: [],   // the tab bar (tabs.js) is the navigation
   headerCta: null,
 
   theme: {
@@ -29,5 +26,5 @@ window.SITE = {
 
   tickerTape: [],
 
-  footerNote: "For tracking only. Not affiliated with any sportsbook."
+  footerNote: "For tracking only. Not affiliated with any sportsbook. Gambling problem? Call 1-800-GAMBLER."
 };

@@ -130,19 +130,20 @@
   ];
 
   // kind: team (box scores) | fight | tennis | field (golf, racing)
+  // props: DraftKings player lines are published for this league
   // groups: college filter, used for the scoreboard (groups=) and standings (group=)
   window.SPORTS = [
-    { key: "nfl", label: "NFL", logo: LG("nfl"), kind: "team", family: "football", path: "football/nfl", live: "situation" },
-    { key: "nba", label: "NBA", logo: LG("nba"), kind: "team", family: "basketball", path: "basketball/nba" },
+    { key: "nfl", label: "NFL", logo: LG("nfl"), kind: "team", props: true, family: "football", path: "football/nfl", live: "situation" },
+    { key: "nba", label: "NBA", logo: LG("nba"), kind: "team", props: true, family: "basketball", path: "basketball/nba" },
     { key: "ncaaf", label: "NCAAF", logo: ICON("NCAASports_Football"), kind: "team", family: "football", path: "football/college-football", groups: "80", live: "situation" },
     { key: "ncaab", label: "NCAAB", logo: ICON("NCAASports_MensBasketball"), kind: "team", family: "basketball", path: "basketball/mens-college-basketball", groups: "50" },
-    { key: "mlb", label: "MLB", logo: LG("mlb"), kind: "team", family: "baseball", path: "baseball/mlb", live: "situation" },
-    { key: "nhl", label: "NHL", logo: LG("nhl"), kind: "team", family: "hockey", path: "hockey/nhl" },
-    { key: "soccer", label: "Soccer", logo: ICON("ESPN-icon-soccer"), kind: "team", family: "soccer", leagues: SOCCER_LEAGUES.map(([id, label, n]) => ({ label, path: "soccer/" + id, logo: SL(n) })) },
+    { key: "mlb", label: "MLB", logo: LG("mlb"), kind: "team", props: true, family: "baseball", path: "baseball/mlb", live: "situation" },
+    { key: "nhl", label: "NHL", logo: LG("nhl"), kind: "team", props: true, family: "hockey", path: "hockey/nhl" },
+    { key: "soccer", label: "Soccer", logo: ICON("ESPN-icon-soccer"), kind: "team", props: true, family: "soccer", leagues: SOCCER_LEAGUES.map(([id, label, n]) => ({ label, path: "soccer/" + id, logo: SL(n) })) },
     { key: "ufc", label: "UFC", logo: LG("ufc"), kind: "fight", path: "mma/ufc" },
     { key: "tennis", label: "Tennis", logo: ICON("ESPN-icon-tennis"), kind: "tennis", leagues: [{ label: "ATP", path: "tennis/atp" }, { label: "WTA", path: "tennis/wta" }] },
     { key: "golf", label: "Golf", logo: ICON("ESPN-icon-golf"), kind: "field", unit: "golf", leagues: [{ label: "PGA Tour", path: "golf/pga", logo: LG("pgatour") }, { label: "LPGA", path: "golf/lpga", logo: LG("lpga") }, { label: "LIV", path: "golf/liv", logo: LG("livgolf") }] },
-    { key: "wnba", label: "WNBA", logo: LG("wnba"), kind: "team", family: "basketball", path: "basketball/wnba" },
+    { key: "wnba", label: "WNBA", logo: LG("wnba"), kind: "team", props: true, family: "basketball", path: "basketball/wnba" },
     { key: "ncaaw", label: "NCAAW", logo: ICON("NCAASports_WomensBasketball"), kind: "team", family: "basketball", path: "basketball/womens-college-basketball", groups: "50" },
     { key: "f1", label: "F1", logo: LG("f1"), kind: "field", unit: "race", path: "racing/f1" },
     { key: "nascar", label: "NASCAR", logo: ICON("ESPN-icon-NASCAR"), kind: "field", unit: "race", path: "racing/nascar-premier" },
