@@ -2997,7 +2997,7 @@
       : view === "track"
       ? `<div class="ph-row"><h1 class="h-page">My Parlays</h1>
           ${allLegs().length && lastUpdate ? `<span class="live-pill" data-state="${anyLive ? "live" : ""}"><span class="live-dot"></span>${anyLive ? "Live" : "Updated"} ${lastUpdate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>` : ""}
-          <button type="button" class="btn btn-sm ph-new" data-slip-add>+ New parlay</button></div>
+          <span class="ph-new"><button type="button" class="btn btn-ghost btn-sm" data-slip-in>Copy a slip in</button><button type="button" class="btn btn-sm" data-slip-add>+ New parlay</button></span></div>
          <div class="head-row"><div class="seg" role="tablist" aria-label="Parlays">${[["open", "Open"], ["history", "History"]].map(([k, l]) => `<button type="button" role="tab" data-ptab="${k}" aria-selected="${ui.tab === k}">${l}</button>`).join("")}</div></div>`
       : `<div class="ph-row"><span class="ph-logo"><img src="${esc(sport.logo)}" alt=""></span><h1 class="h-page">${esc(sport.label)}</h1>
           <button type="button" class="icon-btn ph-refresh" id="refreshBtn" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6"/></svg></button></div>
@@ -3353,6 +3353,11 @@
   const cash = window.PAMoney({
     $, esc, store, uid, ymdLocal, fmtOdds, toDec, parseOddsInput, toast, nav, SPORTS, slipTitle, slipPrice, slipResult, combined, dkLink,
     slips: () => state.slips, view: () => view, changed: () => { save(); renderAll(); },
+  });
+
+  window.PASlipIn({
+    $, esc, getJSON, urls, teamOf, awayHome, propOf, FAMILIES, fmtOdds, fmtWhen, parseOddsInput, ymdLocal, uid, toast, nav, slipTitle, legPic, ...ext._, form: cash.form, fld: cash.fld, bookSel: cash.bookSel,
+    addSlip: (sl) => { const x = { id: uid(), ...sl }; state.slips.push(x); state.active = x.id; save(); renderAll(); refresh(); },
   });
 
   // ================================================================= start

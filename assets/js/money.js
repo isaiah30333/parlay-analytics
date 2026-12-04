@@ -224,10 +224,13 @@ window.PAMoney = function (S) {
   // ---- "Place it": open the bet at a sportsbook, then log it
   function placeForm(sl) {
     const p = sl.placed, c = S.combined(sl.legs);
+    // DraftKings takes several picks in one link, joined with +
+    const exact = sl.legs.map(S.dkLink).filter((k) => k?.exact), ids = exact.map((k) => new URL(k.url).searchParams.get("outcomes")).filter(Boolean);
+    const all = exact.length > 1 && ids.length === exact.length ? `${exact[0].url.split("?")[0]}?outcomes=${ids.join("+")}` : "";
     const text = `${sl.legs.map((l) => `${S.slipTitle(l)} (${l.matchup || l.sportLabel}${l.odds != null ? `, ${fmtOdds(l.odds)}` : ""})`).join("\n")}`;
     form(p ? "Placed bet" : "Place this parlay", `<div class="wide mn-step"><b>1. Open it at your sportsbook</b>
         <ul class="mn-legs">${sl.legs.map((l) => { const k = S.dkLink(l); return `<li><span>${esc(S.slipTitle(l))}</span>${k ? `<a class="link-btn" href="${esc(k.url)}" target="_blank" rel="noopener">${k.exact ? "DraftKings" : "Game on DraftKings"} ↗</a>` : ""}</li>`; }).join("")}</ul>
-        <div class="mn-bkbtns"><button type="button" class="link-btn" data-mn-copy>Copy the legs</button>${BOOKS.slice(1, 5).map(([n, u]) => `<a class="link-btn" href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join("")}</div></div>
+        <div class="mn-bkbtns">${all ? `<a class="btn btn-ghost btn-sm" href="${esc(all)}" target="_blank" rel="noopener">Try all ${exact.length} on DraftKings ↗</a>` : ""}<button type="button" class="link-btn" data-mn-copy>Copy the legs</button>${BOOKS.slice(1, 5).map(([n, u]) => `<a class="link-btn" href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join("")}</div></div>
       <div class="wide mn-step"><b>2. Log it once it's placed</b></div>
       ${fld("Sportsbook", bookSel(p?.book || lastBook()))}${fld("Date placed", inp("at", p?.at || ymdLocal(), "", `type="date" max="${ymdLocal()}"`))}${fld("Amount bet", inp("stake", sl.stake, "10", 'inputmode="decimal"'))}${fld("Odds you got", inp("odds", fmtOdds(p?.odds ?? c?.am), "+250"))}
       <label class="mn-check wide"><input type="checkbox" name="free" ${p?.free ? "checked" : ""}> Free or bonus bet</label>${p ? `<button type="button" class="link-btn danger-link wide" data-mn-unplace="${esc(sl.id)}">I didn't place this</button>` : ""}`, (v) => {
@@ -380,5 +383,5 @@ window.PAMoney = function (S) {
     const i = Number($(".mn-area").dataset.i ?? pts.length - 1) + (e.key === "ArrowRight" ? 1 : -1);
     tip(Math.max(0, Math.min(pts.length - 1, i)));
   });
-  return { render, head, route, keep };
+  return { render, head, route, keep, form, fld, bookSel };
 };
