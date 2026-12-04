@@ -135,6 +135,7 @@
       id: sl.id || uid(), name: String(sl.name || `Parlay ${i + 1}`).replace(/^Slip (\d+)$/, "Parlay $1").slice(0, 30),
       legs: (Array.isArray(sl.legs) ? sl.legs : []).map(migrate).filter(Boolean),
       stake: Number(sl.stake) > 0 ? Number(sl.stake) : 10,
+      ...(sl.placed?.book && /^\d{4}-\d\d-\d\d$/.test(sl.placed.at) ? { placed: { book: String(sl.placed.book).slice(0, 40), at: sl.placed.at, odds: Math.abs(sl.placed.odds) >= 100 ? Number(sl.placed.odds) : null, free: !!sl.placed.free } } : {}),   // really bet, not practice
       ...(sl.done ? { done: String(sl.done) } : {}),   // moved to history on this date
     });
     const slips = (Array.isArray(s.slips) ? s.slips : [{ name: "Parlay 1", legs: s.legs || [], stake: s.stake }]).map(clean);
@@ -146,7 +147,7 @@
       try {
         let sh = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
         if (Array.isArray(sh)) sh = { legs: sh };
-        const sl = clean({ ...sh, id: null, done: null, name: sh.name || "Shared parlay" }, slips.length);
+        const sl = clean({ ...sh, id: null, done: null, placed: null, name: sh.name || "Shared parlay" }, slips.length);
         if (sl.legs.length) { out.slips.push(sl); out.active = sl.id; }
       } catch (_) {}
     }
@@ -206,6 +207,10 @@
     if (away) r.mlOpen[away.id] = n(o.moneyline?.away?.open?.odds);
     if (home) r.spOpen[home.id] = n(o.pointSpread?.home?.open?.line);
     if (away) r.spOpen[away.id] = n(o.pointSpread?.away?.open?.line);
+    // links that open this exact bet at DraftKings (taken out of ESPN's redirect, so no tracking)
+    const lk = (x) => { try { const u = x?.link?.href || x?.href || ""; const v = new URL(u).searchParams.get("preurl") || u; return new URL(v).origin === "https://sportsbook.draftkings.com" ? v : null; } catch (_) { return null; } };
+    r.links = { game: lk(o), ml: {}, sp: {}, draw: lk(o.moneyline?.draw?.close), over: lk(o.total?.over?.close), under: lk(o.total?.under?.close) };
+    [[home, "home"], [away, "away"]].forEach(([t, k]) => { if (t) { r.links.ml[t.id] = lk(o.moneyline?.[k]?.close); r.links.sp[t.id] = lk(o.pointSpread?.[k]?.close); } });
     r.draw = n(o.drawOdds?.moneyLine ?? o.moneyline?.draw?.close?.odds);
     const spH = n(o.pointSpread?.home?.close?.line);
     const spA = n(o.pointSpread?.away?.close?.line);
@@ -1414,9 +1419,25 @@
     </li>`;
   }
 
+  // the price of a parlay: what you really got if it's placed, unless a voided leg changed it
+  function slipPrice(sl) {
+    const o = sl.placed?.odds;
+    return o != null && !slipStatus(sl.legs).voided ? { am: o, dec: toDec(o) } : combined(sl.legs);
+  }
+  function slipResult(sl) {
+    const st = slipStatus(sl.legs);
+    return !isSettled(sl) ? "open" : st.cls === "lost" ? "lost" : st.voided === sl.legs.length ? "push" : "won";
+  }
+  function dkLink(leg) {
+    const o = games[gameKey(leg)]?.odds, g = games[gameKey(leg)];
+    if (leg.kind !== "team" || !o?.links || g.state === "post") return null;
+    const k = o.links, url = leg.market === "ml" ? k.ml[leg.teamId] : leg.market === "draw" ? k.draw
+      : leg.market === "spread" && o.sp?.[leg.teamId]?.line === leg.line ? k.sp[leg.teamId] : leg.market === "total" && o.total?.line === leg.line ? k[leg.side] : null;
+    return url ? { url, exact: true } : k.game ? { url: k.game } : null;
+  }
   function ticketHTML(sl) {
     const st = slipStatus(sl.legs);
-    const c = combined(sl.legs);
+    const c = slipPrice(sl);
     const editing = !!ui.editing[sl.id];
     const id = esc(sl.id);
     return `<article data-ticket="${id}" class="ticket card is-${st.cls} ${sl.id === state.active ? "is-active" : ""}">
@@ -1425,6 +1446,7 @@
           <h3>${esc(sl.name)}</h3>
           <span class="pill ${st.cls}">${esc(st.title)}</span>
           <span class="muted small">${sl.done ? `${new Date(sl.done).toLocaleDateString([], { month: "short", day: "numeric" })} · ` : ""}${sl.legs.length} ${sl.legs.length === 1 ? "leg" : "legs"}${st.live ? ` · ${st.live} live` : ""}</span>
+          ${sl.placed ? `<span class="pill oncourt">Placed at ${esc(sl.placed.book)}</span>` : ""}
         </div>
         <div class="tk-pay">
           <b class="mono">${c ? fmtOdds(c.am) : "—"}</b>
@@ -1434,10 +1456,11 @@
       ${sl.legs.length ? `<ol class="tk-legs">${sl.legs.map((l, i) => legRowHTML(sl, l, st.results[i])).join("")}</ol>`
         : `<p class="muted small tk-empty">No legs yet.</p>`}
       <footer class="tk-foot">
-        ${sl.done ? `<button type="button" class="btn btn-ghost btn-sm" data-tk-restore="${id}">Move back to open</button>
+        ${sl.done ? `${sl.legs.length ? `<button type="button" class="btn btn-ghost btn-sm" data-tk-place="${id}">${sl.placed ? "Bet details" : "I placed this"}</button>` : ""}<button type="button" class="btn btn-ghost btn-sm" data-tk-restore="${id}">Move back to open</button>
           <button type="button" class="link-btn danger-link" data-tk-del="${id}">Delete</button><span class="tk-spacer"></span>
           ${sl.legs.length ? `<button type="button" class="link-btn" data-tk-share="${id}">Share</button>` : ""}` : `
-        <button type="button" class="btn btn-sm" data-tk-add="${id}">+ Add legs</button>
+        ${sl.legs.length ? `<button type="button" class="btn btn-sm" data-tk-place="${id}">${sl.placed ? "Bet details" : "Place it"}</button>` : ""}
+        <button type="button" class="btn ${sl.legs.length ? "btn-ghost" : ""} btn-sm" data-tk-add="${id}">+ Add legs</button>
         <button type="button" class="btn btn-ghost btn-sm" data-tk-edit="${id}" aria-pressed="${editing}">${editing ? "Done" : "Edit"}</button>
         ${editing ? `<label class="tk-stake"><span class="muted small">Stake</span><input class="input stake" data-tk-stake="${id}" value="${sl.stake}" inputmode="decimal"></label>
           <button type="button" class="link-btn" data-tk-rename="${id}">Rename</button>` : ""}
@@ -1470,13 +1493,13 @@
     past.forEach((sl) => {
       sl.legs.forEach((g) => { const v = clv(g); if (v) { seen++; if (v > 0) beat++; } });
       if (!isSettled(sl)) return;
-      const st = slipStatus(sl.legs), c = combined(sl.legs), live = sl.legs.length - st.voided;
+      const st = slipStatus(sl.legs), c = slipPrice(sl), live = sl.legs.length - st.voided;
       if (st.cls === "lost") l++; else if (live) w++;
       if (st.cls !== "lost" && live && !c) { noOdds++; return; }
       inn += sl.stake; out += st.cls === "lost" ? 0 : live ? sl.stake * c.dec : sl.stake;
     });
     const net = out - inn, box = (v, k, cls = "") => `<div class="card"><b class="mono ${cls}">${v}</b><span>${k}</span></div>`;
-    return `<div class="an-nums">${box(`${w}–${l}`, "won and lost")}${box(money(inn), "staked")}${box(`${net < 0 ? "–" : "+"}${money(Math.abs(net))}`, noOdds ? `net, ${noOdds} without odds left out` : "net", net > 0 ? "up" : net < 0 ? "down" : "")}${seen ? box(`${beat} of ${seen}`, "legs beat the closing line") : ""}</div>`;
+    return `<div class="an-nums">${box(`${w}–${l}`, "won and lost")}${box(money(inn), "staked")}${box(`${net < 0 ? "–" : "+"}${money(Math.abs(net))}`, noOdds ? `net on paper, ${noOdds} without odds left out` : "net on paper", net > 0 ? "up" : net < 0 ? "down" : "")}${seen ? box(`${beat} of ${seen}`, "legs beat the closing line") : ""}</div><p class="muted small">On paper counts every parlay here, placed or not. Real bets are in <a class="link-btn" href="#money">Money</a>.</p>`;
   }
 
   function cardShell(leg, res, head, body) {
@@ -1710,6 +1733,7 @@
   }
   function routeFromHash() {
     const h = location.hash;
+    if (cash.route(h)) { setLeague(board.sport, board.league); view = "money"; return; }
     const other = ext.route(h);   // home, questions, games, stories, athletes (search.js)
     if (other) { if (other !== "game" && other !== "athlete") setLeague(board.sport, board.league); view = other; return; }
     let m = h.match(/^#(teams|team|player)\/([^/]+)(?:\/(\d+))?(?:\/([^/]+))?/);
@@ -1747,6 +1771,7 @@
     if (view === "teams") loadTeams();
     if (view === "news") renderNews();
     ext.render(view);
+    cash.render();
   }
   function nav(hash) {
     if (location.hash !== hash) history.pushState(null, "", hash);
@@ -2945,17 +2970,18 @@
   // ============================================================ RENDER: all
   function renderAll() {
     const track = view === "track";
-    ["home", "ask", "game", "story", "athlete", "track", "build", "hot", "props", "teams", "news"].forEach((v) => ($(`#${v}View`).hidden = view !== v));
+    ["home", "ask", "game", "story", "athlete", "money", "track", "build", "hot", "props", "teams", "news"].forEach((v) => ($(`#${v}View`).hidden = view !== v));
     const nOpen = state.slips.filter((sl) => !sl.done && sl.legs.length).length;
-    const open = /^(home|ask|story)$/.test(view);   // pages that don't belong to one sport
-    window.PATabs?.set(track ? "parlays" : view === "home" ? "home" : open ? "" : board.sport, nOpen);
+    const open = /^(home|ask|story|money)$/.test(view);   // pages that don't belong to one sport
+    window.PATabs?.set(track ? "parlays" : view === "home" || view === "money" ? view : open ? "" : board.sport, nOpen);
     document.body.classList.toggle("no-hsearch", view === "home" || view === "ask");
     renderHead();
     const sport = curSport();
     const lb = $("#leagueBar");
-    lb.innerHTML = !track && !ext.has(view) && sport.leagues && !(view === "teams" && tm.mode !== "list") ? leagueNav(sport, board.league) : "";
+    lb.innerHTML = !track && view !== "money" && !ext.has(view) && sport.leagues && !(view === "teams" && tm.mode !== "list") ? leagueNav(sport, board.league) : "";
     lb.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
     if (track) { hideAdded(); renderTrack(); }
+    cash.render();
   }
   let headHTML = "";
   function renderHead() {
@@ -2963,6 +2989,7 @@
     const anyLive = Object.values(games).some((g) => g.state === "in");
     const tabOf = { game: "build", athlete: "teams" }[view] || view;
     const html = view === "home" ? `<div class="hm-hero"><h1 class="h-page">Ask about any player, team or game</h1>${window.PATabs.searchBox("", true)}</div>`
+      : view === "money" ? cash.head()
       : view === "ask" ? `<div class="hm-hero">${window.PATabs.searchBox(ext.ask.q, true)}</div>`
       : view === "game" || (view === "athlete" && /^#bout/.test(location.hash)) ? `<div class="ph-row"><span class="ph-logo"><img src="${esc(sport.logo)}" alt=""></span><a class="btn btn-ghost btn-sm" href="${hashFor("build")}">‹ All ${esc(sport.label)} ${esc(subTabs(sport)[0][1].toLowerCase())}</a>
           <button type="button" class="icon-btn ph-refresh" id="refreshBtn" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6"/></svg></button></div>`
@@ -2980,7 +3007,7 @@
     headHTML = html;
     const el = $("#pageHead");
     el.innerHTML = html;
-    document.title = view === "home" ? "Parlay Analytics" : `${view === "track" ? "My Parlays" : view === "ask" ? ext.ask.q || "Search" : view === "story" ? "Story" : sport.label} · Parlay Analytics`;
+    document.title = view === "home" ? "Parlay Analytics" : `${view === "track" ? "My Parlays" : view === "money" ? "Money" : view === "ask" ? ext.ask.q || "Search" : view === "story" ? "Story" : sport.label} · Parlay Analytics`;
     const on = el.querySelector('.seg [aria-selected="true"]');
     if (on) on.parentNode.scrollLeft = on.offsetLeft - 40;
   }
@@ -3096,9 +3123,10 @@
       const i = state.slips.findIndex((x) => x.id === t.dataset.tkDel), sl = state.slips[i];
       if (!sl) return;
       const was = state.active;
+      const unkeep = sl.placed && sl.legs.length ? cash.keep(sl) : null;
       state.slips.splice(i, 1);
       ensureOpen(); save(); renderAll(); schedule();
-      return toast(`${sl.name} deleted`, () => { state.slips.splice(i, 0, sl); if (!sl.done) state.active = was; save(); renderAll(); schedule(); });
+      return toast(unkeep ? `${sl.name} deleted. The bet stays in Money.` : `${sl.name} deleted`, () => { unkeep?.(); state.slips.splice(i, 0, sl); if (!sl.done) state.active = was; save(); renderAll(); schedule(); });
     }
     if (t.hasAttribute("data-cancel-replace")) { board.replace = null; board.draft = null; renderBoardList(); return setView("track"); }
     const act = t.dataset.act;
@@ -3320,6 +3348,11 @@
     regEvent: (ev) => { if (gameEvs[ev.id]?.id !== ev.id) gp.n = 12; gameEvs[ev.id] = ev; },
     needInjuries: (path) => { const c = load(INJ_URL(path)); if (!c.data && !c.err) c.p.then(rolesChanged, () => {}); },
     replace: (hash) => { history.replaceState(null, "", hash); show(); },
+  });
+
+  const cash = window.PAMoney({
+    $, esc, store, uid, ymdLocal, fmtOdds, toDec, parseOddsInput, toast, nav, SPORTS, slipTitle, slipPrice, slipResult, combined, dkLink,
+    slips: () => state.slips, view: () => view, changed: () => { save(); renderAll(); },
   });
 
   // ================================================================= start

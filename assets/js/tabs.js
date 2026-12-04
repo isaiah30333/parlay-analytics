@@ -8,6 +8,7 @@
   const onDash = /dashboards\.html$/i.test(location.pathname);
   const base = onDash ? "index.html" : "";
   const TICKET = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5z"/><path d="M14 5v2.5M14 10.7v2.6M14 16.5V19"/></svg>';
+  const WALLET = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M16.5 7.5C16 6 14.3 5.2 12 5.2c-2.7 0-4.5 1.2-4.5 3.2 0 4.5 9.3 2.3 9.3 7 0 2.1-2 3.4-4.8 3.4-2.6 0-4.5-1-5-2.8"/></svg>';
   const GRID = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V4M16 20v-7M21 20H3"/></svg>';
   const HOUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>';
   // the search box: in the header of every page, and large on the home page (search.js answers it)
@@ -27,6 +28,7 @@
     nav.innerHTML = `<div class="container tabbar-in">
       ${tab("home", base + "#home", "Home", HOUSE, "tab-ico")}
       ${tab("parlays", base + "#parlays", "Parlays", TICKET + '<b class="tab-n" hidden></b>', "tab-ico")}
+      ${tab("money", base + "#money", "Money", WALLET, "tab-ico")}
       ${window.SPORTS.map((s) => tab(s.key, `${base}#${s.key}`, s.label, `<img src="${s.logo}" alt="">`)).join("")}
       ${tab("dash", "dashboards.html", "Dashboards", GRID, "tab-ico")}</div>`;
     head.appendChild(nav);
