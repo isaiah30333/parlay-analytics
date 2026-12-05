@@ -12,7 +12,8 @@
      GOOGLE_CLIENT_ID  text          optional: another Google Client ID to accept (the site's own is SITE_CLIENT_ID below)
      ADMIN_EMAILS      text          optional: Google emails allowed to open admin.html, comma separated
      DAILY_CREDITS     text          optional, 15 if not set (the free plan is 500 a month)
-     LINES_MINUTES     text          optional, 240 if not set: how old game lines can get
+     FAST_MINUTES      text          optional, 60 if not set: how often game lines are bought when a game is about to start
+                                     (quieter times are spaced out from this: see linesPlan below)
      PROPS_MINUTES     text          optional, 240 if not set: how old player props can get
 
    GET /status                                   is it set up, and credits used today
@@ -78,7 +79,8 @@ const LEAGUES = {
 };
 const SITES = /^https?:\/\/(www\.)?bettorsdata\.com$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const busy = new Map();   // two visitors asking at once share one paid request
-const today = () => new Date().toISOString().slice(0, 10);
+// the credit day runs on US Eastern time, so one night's games aren't split across two days
+const today = () => dayOf(Date.now());
 
 function slim(g) {
   return { id: g.id, home: g.home_team, away: g.away_team, start: g.commence_time, books: (g.bookmakers || []).map((b) => ({
@@ -88,12 +90,13 @@ function slim(g) {
 }
 async function saved(env, key, minutes) {
   const v = await env.CACHE.get(key, "json");
-  return v && { ...v, fresh: Date.now() - v.at < minutes * 60000 };
+  return v && { ...v, fresh: Date.now() - v.at < (typeof minutes === "function" ? minutes(v) : minutes) * 60000 };
 }
-async function buy(env, key, path, markets, pick) {
+// share: how much of the day's credits this purchase may use (1 = all of them)
+async function buy(env, key, path, markets, pick, share = 1) {
   const cap = Number(env.DAILY_CREDITS) || 15, spendKey = "spend:" + today();
   const spent = Number(await env.CACHE.get(spendKey)) || 0;
-  if (spent + markets.length > cap) return { limit: true };
+  if (spent + markets.length > cap * share) return { limit: true };
   const q = new URLSearchParams({ apiKey: env.ODDS_KEY.trim(), regions: "us", markets: markets.join(","), oddsFormat: "american", includeLinks: "true" });
   const r = await fetch(`https://api.the-odds-api.com/v4/sports/${path}?${q}`);
   const cost = Number(r.headers.get("x-requests-last")) || 0, left = r.headers.get("x-requests-remaining");
@@ -104,10 +107,36 @@ async function buy(env, key, path, markets, pick) {
   await env.CACHE.put(key, JSON.stringify(v), { expirationTtl: 172800 });
   return { v };
 }
+// ---- when to buy new game lines. Credits are few, so they go where people are about to bet.
+// Each league's own schedule decides (from the games in its last saved lines), so it follows the
+// seasons by itself: college football Saturdays, NFL Sundays, March Madness, a full NBA night.
+//   a game starts within 3 hours   every hour (45 minutes on a big slate: 8+ games in the next 12 hours)
+//   games later today              every 3 hours (2 on a big slate)
+//   next game in the next 2 days   every 8 hours
+//   nothing soon, or off season    once a day (so new games still show up)
+// It never goes faster than the credits left today allow: they're spread evenly over the hours
+// left, so a busy afternoon doesn't leave the night games with old lines. (On a bigger plan
+// there are enough credits that this never slows anything down.) The day's credits are also paced: before noon US Eastern a league can use 40% of them, before 5pm 70%,
+// so there's some left for the evening, when most games are. A league with a game about to start
+// isn't held back. The big four (NFL, college football, NBA, men's college basketball) come first:
+// other leagues stop at 70% of the day's credits (85% with a game about to start). Props stop at 60%.
+const TOP = new Set(["football/nfl", "football/college-football", "basketball/nba", "basketball/mens-college-basketball"]);
+const ETH = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" });
+function linesPlan(env, league, data, now, spent = 0) {
+  const fast = Number(env.FAST_MINUTES) || 60, H = 36e5, cap = Number(env.DAILY_CREDITS) || 15;
+  const starts = (data || []).map((g) => Date.parse(g.start)).filter((t) => t > now);
+  const within = (h) => starts.filter((t) => t - now < h * H).length;
+  const soon = within(3) > 0, later = within(12), big = later >= 8, top = TOP.has(league), hour = Number(ETH.format(new Date(now))) % 24;
+  const want = soon ? fast * (big ? 0.75 : 1) : later ? fast * (big ? 2 : 3) : within(48) ? fast * 8 : fast * 24;
+  const even = ((24 - hour) * 60) / Math.max((cap - spent) / 3, 0.5);   // minutes between purchases if the rest of today's credits were spread out
+  const minutes = !data ? 0 : Math.round(Math.max(want, Math.min(even * (top ? 1 : 2), fast * 24)));   // other leagues wait twice as long
+  const share = soon ? (top ? 1 : 0.85) : Math.min(top ? 1 : 0.7, hour < 12 ? 0.4 : hour < 17 ? 0.7 : 1);
+  return { minutes, share, soon: within(3), today: later, big };
+}
 async function serve(env, key, minutes, only, go) {
   const old = await saved(env, key, minutes);
   if (old?.fresh || only) return { old };
-  if (!busy.has(key)) busy.set(key, go().finally(() => busy.delete(key)));
+  if (!busy.has(key)) busy.set(key, go(old).finally(() => busy.delete(key)));
   return { old, ...(await busy.get(key)) };
 }
 
@@ -774,20 +803,32 @@ export default {
     }
     if (req.method !== "GET") return send({ error: "GET only" }, 405);
     const ready = { key: !!env.ODDS_KEY, cache: !!env.CACHE };
-    if (url.pathname === "/status") return send({ ok: ready.key && ready.cache, ...ready, accounts: !!env.DB, dailyLimit: Number(env.DAILY_CREDITS) || 15, usedToday: ready.cache ? Number(await env.CACHE.get("spend:" + today())) || 0 : null, leftThisMonth: ready.cache ? Number(await env.CACHE.get("left")) || null : null });
+    if (url.pathname === "/status") {
+      // ?leagues=1 also shows each league's saved lines: how old, and how old they're allowed to get right now
+      const spent = ready.cache ? Number(await env.CACHE.get("spend:" + today())) || 0 : 0;
+      const plans = ready.cache && url.searchParams.get("leagues") === "1" ? Object.fromEntries(await Promise.all(Object.keys(LEAGUES).map(async (k) => {
+        const v = await env.CACHE.get("lines:" + k, "json"), p = linesPlan(env, k, v?.data, Date.now(), spent);
+        return [k, v ? { ageMinutes: Math.round((Date.now() - v.at) / 6e4), refreshAfter: p.minutes, gamesIn3h: p.soon, gamesIn12h: p.today, bigSlate: p.big } : null];
+      }))) : undefined;
+      return send({ ok: ready.key && ready.cache, ...ready, accounts: !!env.DB, dailyLimit: Number(env.DAILY_CREDITS) || 15, usedToday: ready.cache ? spent : null, leftThisMonth: ready.cache ? Number(await env.CACHE.get("left")) || null : null, plans });
+    }
     if (!ready.key || !ready.cache) return send({ error: "Not set up yet" }, 503);
     const league = url.searchParams.get("league") || "", L = Object.hasOwn(LEAGUES, league) ? LEAGUES[league] : null;
     if (!L) return send({ error: "Unknown league" }, 404);
     const [sport, props] = L, linesKey = "lines:" + league;
     try {
       let r;
-      if (url.pathname === "/lines") r = await serve(env, linesKey, Number(env.LINES_MINUTES) || 240, false, () => buy(env, linesKey, `${sport}/odds/`, ["h2h", "spreads", "totals"], (d) => d.map(slim)));
+      if (url.pathname === "/lines") {
+        const spent = Number(await env.CACHE.get("spend:" + today())) || 0;
+        r = await serve(env, linesKey, (v) => linesPlan(env, league, v.data, Date.now(), spent).minutes, false,
+          (old) => buy(env, linesKey, `${sport}/odds/`, ["h2h", "spreads", "totals"], (d) => d.map(slim), linesPlan(env, league, old?.data, Date.now(), spent).share));
+      }
       else if (url.pathname === "/props") {
         const id = url.searchParams.get("game") || "", only = url.searchParams.get("saved") === "1";
         if (!/^[a-f0-9]{32}$/.test(id) || !props.length) return send({ error: "No props" }, 404);
         // only games we already know about, so made-up ids can't spend credits
         if (!only && !(await env.CACHE.get(linesKey, "json"))?.data.some((g) => g.id === id)) return send({ error: "Unknown game" }, 404);
-        r = await serve(env, "props:" + id, Number(env.PROPS_MINUTES) || 240, only, () => buy(env, "props:" + id, `${sport}/events/${id}/odds`, props, slim));
+        r = await serve(env, "props:" + id, Number(env.PROPS_MINUTES) || 240, only, () => buy(env, "props:" + id, `${sport}/events/${id}/odds`, props, slim, 0.6));
       } else return send({ error: "Not found" }, 404);
       const v = r.v || r.old;
       if (v) return send({ updated: new Date(v.at).toISOString(), data: v.data });
