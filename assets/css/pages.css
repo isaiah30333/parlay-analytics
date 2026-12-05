@@ -1110,16 +1110,21 @@ span.ph-new { display: flex; gap: 8px; }
 /* ---------- intro tour ---------- */
 .hm-tour { margin-top: 14px; padding: 4px 8px; border: 0; background: none; color: #fff; font-size: .92rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-shadow: 0 1px 10px rgba(0,0,0,.6); }
 .tour { position: fixed; inset: 0; z-index: 200; }
-.tour-hole { position: fixed; border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(6, 4, 6, .78), 0 0 0 2px var(--accent); pointer-events: none; transition: left .25s, top .25s, width .25s, height .25s; }
-.tour-box { position: fixed; width: min(400px, calc(100vw - 24px)); padding: 20px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); cursor: pointer; transition: opacity .15s; }
-.tour-box:empty, .is-busy .tour-box { opacity: 0; pointer-events: none; }
+.tour-hole { position: fixed; border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(6, 4, 6, .78), 0 0 0 2px var(--accent); pointer-events: none; }
+.tour-moving .tour-hole { transition: left .38s cubic-bezier(.2,.8,.2,1), top .38s cubic-bezier(.2,.8,.2,1), width .38s cubic-bezier(.2,.8,.2,1), height .38s cubic-bezier(.2,.8,.2,1); }
+.tour-moving .tour-box { transition: left .38s cubic-bezier(.2,.8,.2,1), top .38s cubic-bezier(.2,.8,.2,1); }
+.tour-box { position: fixed; width: min(400px, calc(100vw - 24px)); padding: 20px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
+.tour-box:empty { opacity: 0; }
+.tour-in { animation: tour-in .22s ease-out; }
+@keyframes tour-in { from { opacity: 0; transform: translateY(4px); } }
+.is-wait .tour-in { opacity: .75; }
 .tour-box h2 { margin: 0 0 8px; font-size: 1.3rem; }
 .tour-box p { margin: 0 0 16px; }
 .tour-bar { height: 4px; border-radius: 2px; background: var(--bg-subtle); overflow: hidden; }
 .tour-bar i { display: block; height: 100%; background: var(--accent); }
 .tour-btns { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
 .tour-btns span { margin-left: auto; font-size: .82rem; color: var(--text-muted); white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { .tour-hole, .tour-box { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .tour-moving .tour-hole, .tour-moving .tour-box { transition: none; } .tour-in { animation: none; } }
 
 /* ---------- my betting apps ---------- */
 .mn-first { margin-top: 0; }
