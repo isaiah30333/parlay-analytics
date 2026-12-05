@@ -1000,5 +1000,19 @@ window.PASearch = function (S) {
     if ((m = h.match(/^#story\/(\d+)$/))) { story.id = m[1]; return "story"; }
     return null;
   }
-  return { route, render: (v) => VIEWS[v]?.(), has: (v) => !!VIEWS[v], ask, gameHref, edge: E, clear: () => { E.clear(); [careers, scheds, gcache, asks, arts].forEach((o) => Object.keys(o).forEach((k) => delete o[k])); }, _: { parse, interpret, lookup } };
+  // the team side of a parlay leg: our number (NBA, WNBA, NFL), form, rest and injuries for both teams.
+  // null while it loads; the Parlays tab redraws when it lands
+  function teamCase(path, A, H, date) {
+    const fam = E.famKey(path), T = E.table(path);
+    S.needInjuries(path);
+    const ca = teamGames({ path, id: String(A.id) }, 0), ch = teamGames({ path, id: String(H.id) }, 0);
+    if (T === null || !ca.ready || !ch.ready) return null;
+    const sa = { ...ca, spot: E.spot(ca, date, fam, false) }, sh = { ...ch, spot: E.spot(ch, date, fam, true) };
+    const inj = T && S.injuriesFor(path) ? { a: E.injuries(path, String(A.id), T), h: E.injuries(path, String(H.id), T) } : null;
+    if (inj && (inj.a.wait || inj.h.wait)) return null;
+    const N = T && inj ? E.number(path, T, { id: String(A.id) }, { id: String(H.id) }, sa, sh, inj, false) : null;
+    const tot = (s) => s.spot.form.filter((g) => isFinite(g.ms) && isFinite(g.os)).map((g) => g.ms + g.os);
+    return { fam, N, sa, sh, inj, form: [sa.spot.form, sh.spot.form], totals: [...tot(sa), ...tot(sh)] };
+  }
+  return { route, render: (v) => VIEWS[v]?.(), has: (v) => !!VIEWS[v], ask, gameHref, edge: E, teamCase, clear: () => { E.clear(); [careers, scheds, gcache, asks, arts].forEach((o) => Object.keys(o).forEach((k) => delete o[k])); }, _: { parse, interpret, lookup } };
 };

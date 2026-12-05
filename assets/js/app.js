@@ -1445,6 +1445,139 @@
     return `<span class="face face-logo"><span class="face-img"><img src="${esc(sportOf(leg).logo)}" alt=""></span></span>`;
   }
 
+  // ================================================================ THE CASE FOR EACH LEG
+  // What the numbers say about a bet, before you place it and after: form, matchup, price, rest,
+  // injuries and line moves. Same checks as Top props and the game page, framed for your side.
+  // { tone: up|even|down|none|wait, word, up, down, items: [{k, v, t}], tiles: [[label, value, sub]], fair, short }
+  const f1c = (v) => String(+(+v).toFixed(1));
+  const pctc = (x) => Math.round(x * 100) + "%";
+  const verdict = (up, down, n) => (n < 2 ? ["none", "Not much data"] : up - down >= 2 ? ["up", "Strong case"] : up - down === 1 ? ["up", "Leans your way"] : up === down ? ["even", "Mixed"] : down - up >= 2 ? ["down", "Weak case"] : ["down", "Leans against"]);
+  function legCase(leg) {
+    if (leg.final || leg.kind !== "team" || leg.market === "draw" || leg.market === "teamTotal") return null;
+    const g = games[gameKey(leg)];
+    if (g && (g.error || g.state === "post")) return null;
+    return leg.market === "prop" ? propCase(leg, g) : teamLegCase(leg, g);
+  }
+  function propCase(leg, g) {
+    const sport = sportOf(leg), fam = FAMILIES[sport.family], pr = propOf(fam, leg.stat);
+    if (!pr) return null;
+    const gl = playerRows(leg.path, String(leg.playerId), loadQ, 6);
+    if (gl.pending) return { tone: "wait" };
+    const under = !pr.yes && leg.side === "under";
+    const BL = sport.props ? propLines(leg.path, leg.eventId, sport.family).by?.[leg.playerId]?.lines?.[leg.stat] || null : null;
+    const line = pr.yes ? 0.5 : leg.line ?? BL?.line;
+    if (line == null) return { tone: "none", word: "Not much data", items: [], tiles: [] };
+    const same = !!BL && (pr.yes || BL.line === line);
+    const L = { yes: !!pr.yes, line, over: same ? BL.over : null, under: same ? BL.under : null, openLine: same ? BL.openLine : null, alt: BL?.alt };
+    const tid = String(leg.teamId || ""), opp = (leg.teams || []).find((t) => String(t.id) !== tid);
+    const rows = gl.rows || [];
+    const raw = rows.length && opp && tid ? ext.edge.checks({ path: leg.path, stat: leg.stat, L, rows, teamId: tid, oppId: String(opp.id), oppAbbr: opp.abbr, odds: g?.odds, outs: outsFor(leg.path, tid, String(leg.playerId)) }) : [];
+    const items = raw.map((c) => ({ ...c, v: under ? -c.v : c.v }));   // the checks read for the over: flip them for an under
+    const val = (r) => pr.sum.reduce((a, k) => a + (logVal(r, k) || 0), 0);
+    const l10 = rows.slice(0, 10), season = rows.filter((r) => !r.prev);
+    const hit = (r) => (under ? val(r) < line : val(r) > line), hits = l10.filter(hit).length;
+    const avg = (a) => (a.length ? f1c(a.reduce((t, r) => t + val(r), 0) / a.length) : "–");
+    const tiles = l10.length ? [[`Last ${l10.length}`, `${hits}/${l10.length}`, under ? `under ${line}` : pr.yes ? "1 or more" : `over ${line}`], ["Average", avg(l10), "last 10"], ["Season", season.length ? avg(season) : "–", season.length ? `${season.length} games` : "no games yet"]] : [];
+    if (BL && !pr.yes) { const o = bookOdds(BL, BL.line, leg.side || "over"); tiles.push(["Line now", String(BL.line), BL.line !== line ? `you have ${line}` : o != null ? `${fmtOdds(o)} DraftKings` : "DraftKings"]); }
+    const fair = same && !pr.yes ? ext.edge.fair(under ? BL.under : BL.over, under ? BL.over : BL.under) : null;
+    const sc = ext.edge.score(items), [tone, word] = verdict(sc.up, sc.down, items.length);
+    return { tone, word, up: sc.up, down: sc.down, items, tiles, fair, short: l10.length ? `${hits} of last ${l10.length}` : "" };
+  }
+  function teamLegCase(leg, g) {
+    if (!g || !g.teams) return { tone: "wait" };
+    const A = g.teams.find((t) => t.homeAway === "away") || g.teams[0], H = g.teams.find((t) => t.homeAway === "home") || g.teams[1];
+    const tc = ext.teamCase(leg.path, A, H, g.date);
+    if (!tc) return { tone: "wait" };
+    const E = ext.edge, o = g.odds || {}, items = [], add = (k, v, t) => items.push({ k, v, t });
+    const mine = String(leg.teamId || ""), pickH = mine === String(H.id), me = pickH ? H : A, op = pickH ? A : H;
+    const sMe = pickH ? tc.sh : tc.sa, sOp = pickH ? tc.sa : tc.sh;
+    const wl = (f) => [f.filter((x) => x.res === "W").length, f.length];
+    const tiles = [];
+    if (leg.market === "spread" || leg.market === "ml") {
+      if (tc.N) {
+        const margin = pickH ? tc.N.home : -tc.N.home, need = leg.market === "spread" ? -(leg.line ?? 0) : 0, edge = margin - need;
+        add("Our number", Math.abs(edge) < tc.N.gap / 2 ? 0 : edge > 0 ? 1 : -1, `We have ${margin >= 0 ? me.abbr : op.abbr} winning by ${f1c(Math.abs(margin))}. ${leg.market === "spread" ? `Your bet needs ${need > 0 ? `${me.abbr} to win by more than ${f1c(need)}` : need < 0 ? `${me.abbr} to win, or lose by less than ${f1c(-need)}` : `${me.abbr} to win`}.` : `Your bet needs ${me.abbr} to win.`}`);
+        tiles.push(["Our number", Math.abs(tc.N.home) < 0.25 ? "Even" : `${(tc.N.home > 0 ? H : A).abbr} -${f1c(Math.abs(tc.N.home))}`, "who should win, by how much"]);
+      }
+      const [mw, mn] = wl(sMe.spot.form), [ow, on] = wl(sOp.spot.form);
+      if (mn >= 5 && on >= 5) { const d = mw / mn - ow / on; add("Form", d >= 0.2 ? 1 : d <= -0.2 ? -1 : 0, `${me.abbr} ${mw}–${mn - mw} in the last ${mn}, ${op.abbr} ${ow}–${on - ow}`); tiles.push([`${me.abbr} last ${mn}`, `${mw}–${mn - mw}`, `${op.abbr} ${ow}–${on - ow}`]); }
+      sMe.spot.flags.forEach(([t, v]) => { if (v) add("Rest and travel", v, `${me.abbr}: ${t}`); });
+      sOp.spot.flags.forEach(([t, v]) => { if (v) add("Rest and travel", -v, `${op.abbr}: ${t}`); });
+      if (tc.inj && /basketball|football/.test(tc.fam)) {
+        const im = pickH ? tc.inj.h : tc.inj.a, io = pickH ? tc.inj.a : tc.inj.h, d = io.pts - im.pts;
+        if (Math.abs(d) >= 0.5) add("Injuries", d > 0 ? 1 : -1, `Missing players cost ${me.abbr} about ${f1c(im.pts)} points and ${op.abbr} about ${f1c(io.pts)}`);
+      }
+      if (leg.market === "spread") { const now = o.sp?.[mine]?.line, open = o.spOpen?.[mine]; if (now != null && open != null && now !== open) add("Line move", now < open ? 1 : -1, `Opened ${fmtLine(open)}, now ${fmtLine(now)}. The market moved ${now < open ? "toward" : "away from"} ${me.abbr}`); if (now != null) tiles.push(["Line now", fmtLine(now), now !== leg.line ? `you have ${fmtLine(leg.line)}` : o.sp[mine].odds != null ? fmtOdds(o.sp[mine].odds) : ""]); }
+      if (leg.market === "ml") { const now = o.ml?.[mine], open = o.mlOpen?.[mine]; if (now != null && open != null && now !== open) add("Line move", toDec(now) < toDec(open) ? 1 : -1, `Opened ${fmtOdds(open)}, now ${fmtOdds(now)}. The market moved ${toDec(now) < toDec(open) ? "toward" : "away from"} ${me.abbr}`); }
+    }
+    if (leg.market === "total") {
+      const over = leg.side !== "under", line = leg.line ?? o.total?.line;
+      if (tc.totals.length >= 6 && line != null) {
+        const avg = tc.totals.reduce((a, b) => a + b, 0) / tc.totals.length, hits = tc.totals.filter((x) => (over ? x > line : x < line)).length, d = (avg - line) / line;
+        add("Recent scoring", Math.abs(d) < 0.03 ? 0 : (avg > line) === over ? 1 : -1, `Both teams' last ${tc.totals.length} games averaged ${f1c(avg)} total points. ${hits} of them went ${over ? "over" : "under"} ${line}`);
+        tiles.push(["Recent games", f1c(avg), "average total"], [over ? "Went over" : "Went under", `${hits}/${tc.totals.length}`, `at ${line}`]);
+      }
+      const now = o.total?.line, open = o.total?.openLine;
+      if (now != null && open != null && now !== open) add("Line move", (now > open) === over ? 1 : -1, `Opened ${open}, now ${now}`);
+      if (now != null) tiles.push(["Line now", String(now), now !== line ? `you have ${line}` : ""]);
+      [[A, tc.sa], [H, tc.sh]].forEach(([t, s]) => s.spot.flags.filter(([, v]) => v < 0).forEach(([x]) => add("Rest and travel", 0, `${t.abbr}: ${x}`)));
+    }
+    let fair = null;
+    if (leg.market === "ml") fair = E.fair(o.ml?.[mine], o.ml?.[String(op.id)]);
+    if (leg.market === "spread" && o.sp?.[mine]?.line === leg.line) fair = E.fair(o.sp[mine].odds, o.sp[String(op.id)]?.odds);
+    if (leg.market === "total" && o.total && o.total.line === leg.line) fair = E.fair(leg.side === "under" ? o.total.under : o.total.over, leg.side === "under" ? o.total.over : o.total.under);
+    if (fair != null && leg.market === "ml") tiles.push(["Win chance", pctc(fair), "the market's, vig removed"]);
+    const sc = E.score(items), [tone, word] = verdict(sc.up, sc.down, items.length);
+    return { tone, word, up: sc.up, down: sc.down, items, tiles: tiles.slice(0, 4), fair, short: "" };
+  }
+  const caseIcon = { up: "▲", down: "▼", even: "●", none: "○" };
+  function caseLine(c) {
+    if (!c) return "";
+    if (c.tone === "wait") return `<span class="tk-case wait">Reading the numbers…</span>`;
+    return `<span class="tk-case ${c.tone}"><i aria-hidden="true">${caseIcon[c.tone]}</i>${esc(c.word)}${c.up + c.down ? ` · ${c.up} for, ${c.down} against` : ""}${c.short ? ` · ${esc(c.short)}` : ""}</span>`;
+  }
+  function legNews(leg) {
+    const ids = leg.teamId ? [String(leg.teamId)] : (leg.teams || []).map((t) => String(t.id));
+    const seen = new Set(), last = leg.market === "prop" ? String(leg.pick || "").split(" ").slice(-1)[0].toLowerCase() : "";
+    const about = (a) => !last || (a.categories || []).some((c) => String(c.athleteId || c.athlete?.id || "") === String(leg.playerId)) || `${a.headline} ${a.description}`.toLowerCase().includes(last);
+    return ids.flatMap((id) => loadQ(NEWS_URL(leg.path, id)).data?.articles || []).filter((a) => a.type !== "Media" && a.headline && about(a))
+      .filter((a) => { const k = storyId(a) || a.headline; return !seen.has(k) && seen.add(k); })
+      .sort((x, y) => new Date(y.published) - new Date(x.published)).slice(0, 2);
+  }
+  function caseHTML(leg, c) {
+    if (!c || c.tone === "wait") return c ? `<p class="muted small lc-wait">Reading the numbers…</p>` : "";
+    const tiles = c.tiles?.length ? `<div class="lc-tiles">${c.tiles.map(([k, v, sub]) => `<div><span>${esc(k)}</span><b class="mono">${esc(v)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div>`).join("")}</div>` : "";
+    const why = c.items?.length ? `<ul class="why-list lc-why">${c.items.map((x) => `<li class="${x.v > 0 ? "up" : x.v < 0 ? "down" : ""}"><i aria-hidden="true">${x.v > 0 ? "▲" : x.v < 0 ? "▼" : "–"}</i><span><b>${esc(x.k)}</b>${esc(x.t)}</span></li>`).join("")}</ul>` : "";
+    let books = "";
+    if (leg.market === "prop" && prices.has) {
+      const ev = { id: String(leg.eventId), date: games[gameKey(leg)]?.date, teams: leg.teams || [] }, off = prices.offers(leg.path, sportOf(leg).family, ev, leg.pick, leg.stat);
+      if (off.length) books = prices.propLine(off, { line: leg.line ?? 0.5, yes: leg.line == null });
+    }
+    const news = legNews(leg);
+    const nh = news.length ? `<div class="lc-news"><span class="lc-k">News</span>${news.map((a) => { const id = storyId(a); return `<a href="${id ? `#story/${id}` : esc(a.links?.web?.href || "#")}"><b>${esc(a.headline)}</b><span>${esc(ago(a.published))}</span></a>`; }).join("")}</div>` : "";
+    return `<div class="lc">${tiles}${why}${books}${nh}</div>`;
+  }
+  // the whole parlay: how many legs the data backs, the weakest one, and what the parlay pays without it
+  function slipCaseHTML(sl) {
+    if (sl.done || sl.legs.length < 1) return "";
+    const cs = sl.legs.map((l) => ({ l, c: legCase(l) })).filter((x) => x.c);
+    if (!cs.length) return "";
+    if (cs.some((x) => x.c.tone === "wait")) return `<div class="tk-check"><span class="tk-check-k">Data check</span><span class="muted small">Reading the numbers…</span></div>`;
+    const n = (f) => cs.filter((x) => f(x.c.tone)).length, good = n((t) => t === "up"), mid = n((t) => t === "even" || t === "none"), bad = n((t) => t === "down");
+    const counts = [good && `<span class="up">▲ ${good} backed</span>`, mid && `<span class="even">● ${mid} mixed</span>`, bad && `<span class="down">▼ ${bad} against</span>`].filter(Boolean).join("");
+    const net = (x) => (x.c.tone === "none" ? 0 : x.c.up - x.c.down);
+    const weak = sl.legs.length > 1 ? [...cs].sort((a, b) => net(a) - net(b))[0] : null;
+    let weakTxt = "";
+    if (weak && net(weak) < 0) {
+      const rest = combined(sl.legs.filter((l) => l !== weak.l));
+      weakTxt = `<p class="tk-weak"><span>Weakest leg: <b>${esc(slipTitle(weak.l))}</b>${weak.c.short ? ` (${esc(weak.c.short)})` : ""}.${rest ? ` Without it: <b class="mono">${fmtOdds(rest.am)}</b>, ${money(sl.stake)} pays ${money(sl.stake * rest.dec)}.` : ""}</span>
+        ${!sl.placed && sl.id === state.active ? `<button type="button" class="link-btn" data-remove="${esc(weak.l.id)}">Drop it</button>` : ""}</p>`;
+    }
+    const all = cs.length === sl.legs.length && cs.every((x) => x.c.fair != null), c = slipPrice(sl);
+    const fairTxt = all && c ? (() => { const f = cs.reduce((t, x) => t * x.c.fair, 1), pay = 1 / c.dec; return `<p class="muted small tk-fair">Fair chance it hits, vig removed: <b>${pctc(f)}</b>. The payout prices it at ${pctc(pay)}${f > pay ? ", so the price is better than fair" : f < pay - 0.005 ? `, so the book keeps about ${Math.round((1 - f / pay) * 100)}% of the value` : ""}.</p>`; })() : "";
+    return `<div class="tk-check"><div class="tk-check-row"><span class="tk-check-k">Data check</span>${counts}</div>${weakTxt}${fairTxt}</div>`;
+  }
+
   function legRowHTML(sl, leg, res) {
     const g = games[gameKey(leg)];
     const open = !!ui.open[leg.id];
@@ -1452,13 +1585,14 @@
     const pr = leg.market === "prop" ? propOf(famOf(leg), leg.stat) : null;
     const bar = pr && res.current != null ? `<span class="tk-bar"><i style="width:${Math.min(100, (res.current / (pr.yes ? 1 : res.target || 1)) * 100)}%"></i></span>` : "";
     const note = oddsNote(leg);
+    const lc = legCase(leg);
     return `<li class="tk-leg is-${res.cls} ${open ? "open" : ""}">
       <button type="button" class="tk-row" data-toggle-leg="${esc(leg.id)}" aria-expanded="${open}">
         <span class="tk-pic" aria-hidden="true">${legPic(leg)}</span>
         <span class="tk-main">
           <span class="tk-pick">${esc(slipTitle(leg))}${inj ? ` <span class="pill ${injClass(inj.status)}" title="${esc(inj.short)}">${esc(inj.status)}</span>` : ""}${keyAbsences(leg)}</span>
           <span class="tk-sub">${esc(leg.sportLabel || "")} · ${esc(leg.matchup || "")}</span>
-          <span class="tk-mini">${esc(leg.final ? res.label : legMini(leg, g, res))}</span>${bar}
+          <span class="tk-mini">${esc(leg.final ? res.label : legMini(leg, g, res))}</span>${bar}${caseLine(lc)}
         </span>
         <span class="tk-right">
           ${res.cls === "pending" ? "" : `<span class="pill ${res.cls}">${esc(res.label)}</span>`}
@@ -1468,7 +1602,7 @@
         <span class="tk-chev" aria-hidden="true">›</span>
       </button>
       ${ui.editing[sl.id] && !sl.done ? editRowHTML(leg) : ""}
-      ${open ? `<div class="tk-detail">${leg.final ? `<a class="link-btn" href="${leg.kind === "team" ? ext.gameHref(leg.sport, leagueIdx(sportOf(leg), leg.path), leg.eventId) : "#" + leg.sport}">Game page →</a>` : inj && (inj.long || inj.short) ? `<p class="inj-banner"><b>${esc(inj.status)}:</b> ${esc(inj.long || inj.short)}</p>` : ""}${leg.final ? "" : legCard(leg, g, res)}${!leg.final && leg.kind === "team" ? `<a class="link-btn" href="${ext.gameHref(leg.sport, leagueIdx(sportOf(leg), leg.path), leg.eventId)}">Game page →</a>` : ""}</div>` : ""}
+      ${open ? `<div class="tk-detail">${leg.final ? `<a class="link-btn" href="${leg.kind === "team" ? ext.gameHref(leg.sport, leagueIdx(sportOf(leg), leg.path), leg.eventId) : "#" + leg.sport}">Game page →</a>` : inj && (inj.long || inj.short) ? `<p class="inj-banner"><b>${esc(inj.status)}:</b> ${esc(inj.long || inj.short)}</p>` : ""}${leg.final ? "" : caseHTML(leg, lc) + legCard(leg, g, res)}${!leg.final && leg.kind === "team" ? `<a class="link-btn" href="${ext.gameHref(leg.sport, leagueIdx(sportOf(leg), leg.path), leg.eventId)}">Game page →</a>` : ""}</div>` : ""}
     </li>`;
   }
 
@@ -1506,6 +1640,7 @@
           <span class="muted small">${c ? `${money(sl.stake)} pays ${money(sl.stake * c.dec)}, breaks even at ${+(100 / c.dec).toFixed(1)}%` : sl.legs.length ? `${sl.legs.filter((l) => l.odds == null).length} without a price` : ""}</span>
         </div>
       </header>
+      ${slipCaseHTML(sl)}
       ${sl.legs.length ? `<ol class="tk-legs">${sl.legs.map((l, i) => legRowHTML(sl, l, st.results[i])).join("")}</ol>`
         : `<p class="muted small tk-empty">No legs yet.</p>`}
       <footer class="tk-foot">
