@@ -16,6 +16,9 @@ window.SITE = {
   headerCta: null,
 
   oddsApi: "https://api.bettorsdata.com",   // our odds server (worker/odds-worker.js). "" turns it off
+  // Google sign-in (account.js). The Client ID from Google Cloud: it's public, so it's fine here.
+  // "" hides Sign in. Accounts use the same server as the odds.
+  googleClientId: "",
 
   theme: {
     accent: "#047857",          // logo green, dark enough to read on white

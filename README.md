@@ -37,7 +37,7 @@ One tab bar runs across every page: **Home**, **Parlays**, one tab per sport, an
   - **Box score** and **News** for the two teams.
 - **Story pages** (`#story/...`): headline, photo, summary, and the players and teams in the story. The full text stays on ESPN, linked. Game recaps open the game page.
 - **My Parlays:** each parlay is its own ticket with live status, scores, player lines, odds, injury flags and payout. Tap a leg for the box score. **Edit** changes lines, stats, odds and stake; **Switch player** reopens a leg in its game; **Share** copies a link that adds the parlay for whoever opens it. **Delete** (with undo) or **Move to history** when you're done. History keeps each result and shows your record, net, and how often you beat the closing line.
-- **Money** (`#money`): real bets only. Running profit, a daily profit calendar, totals by sportsbook, sport and bet type, open risk, balances, and a monthly loss limit. Bets come from parlays marked **Place it**, bets typed in, or an imported CSV (columns are matched automatically and can be changed; importing the same file twice adds nothing). Saved in the browser only, so use **Move or back up my data** under My apps. It saves parlays, bets and dashboards to one file that can be loaded at another web address.
+- **Money** (`#money`): real bets only. Running profit, a daily profit calendar, totals by sportsbook, sport and bet type, open risk, balances, and a monthly loss limit. Bets come from parlays marked **Place it**, bets typed in, or an imported CSV (columns are matched automatically and can be changed; importing the same file twice adds nothing). Saved in the browser, and in the person's account when signed in. **Move or back up my data** under My apps also works without an account. It saves parlays, bets and dashboards to one file that can be loaded at another web address.
   - **My apps:** people add the betting apps they use and see what works with each (send a parlay, copy a slip, track bets). It stores names only. `SEND` in `money.js` says how a parlay reaches each app.
   - There is no sportsbook account sync. That takes a paid service such as SharpSports plus a private server and user logins. Never add a sportsbook password field to this static site.
   - **Place it** opens spreads, moneylines and totals at DraftKings using the links in ESPN's odds. Props open the game. Other sportsbooks open their home page, with the legs copied.
@@ -50,18 +50,31 @@ One tab bar runs across every page: **Home**, **Parlays**, one tab per sport, an
   - **Teams:** logos in standings order, then each team's schedule, roster and news, then each player's game log and hit rate. UFC, tennis, golf and racing show fighters, rankings or standings with photos.
   - **News:** headlines, and the injury report with impact ratings (player's role on his team x how likely he is to miss).
 - **Dashboards** (`dashboards.html`): build your own boards from panels: scores, odds, standings, team results, player game logs, comparisons, leaders, your parlay, notes. Resize, drag, duplicate, share, export.
-- Refreshes every 20 seconds while anything is live. Parlays are saved in the browser.
+- Refreshes every 20 seconds while anything is live. Parlays are saved in the browser, and in the account when signed in.
 
-## Odds server (`worker/odds-worker.js`)
+## Server (`worker/odds-worker.js`): odds and accounts
 
 A Cloudflare Worker at `https://api.bettorsdata.com` (address set in `config.js` as `oddsApi`) calls [The Odds API](https://the-odds-api.com) for every sportsbook's prices. `assets/js/prices.js` shows them on match pages, under props, and as bet slip links in Place it. If the server is missing or out of credits, the site falls back to ESPN's DraftKings numbers.
 
 - The API key is a secret on the Worker. **Never put it in this repo**, which is public.
-- Settings on the Worker: `ODDS_KEY` (secret), `CACHE` (KV namespace), and optional `DAILY_CREDITS` (15), `LINES_MINUTES` (240), `PROPS_MINUTES` (240). On the $30 plan try 600, 60 and 120.
+- Settings on the Worker: `ODDS_KEY` (secret), `CACHE` (KV namespace), `DB` (D1 database, for accounts; tables are made on first use), `GOOGLE_CLIENT_ID` (text), and optional `DAILY_CREDITS` (15), `LINES_MINUTES` (240), `PROPS_MINUTES` (240). On the $30 plan try 600, 60 and 120.
 - Offshore sportsbooks in the feed (Bovada, BetOnline, MyBookie, BetUS, LowVig) are left out, see `OFFSHORE` in `prices.js`. BetMGM and BetRivers links need the bettor's state, which they pick under the price table.
 - Game lines cost 3 credits per league. Props cost up to 5 per game and only load when someone presses Compare sportsbooks.
 - `https://api.bettorsdata.com/status` shows whether it's set up and credits used today.
 - Changing the file here doesn't change the live Worker. Paste it into Cloudflare again.
+
+## Accounts (`assets/js/account.js` + the same Worker)
+
+Google sign-in, so parlays, bets and dashboards follow a person to any device. Signing in is optional; guests use the site as before.
+
+- **Turned on by** `googleClientId` in `config.js`. Empty hides Sign in and changes nothing. The Client ID is public, so it belongs there; nothing secret is in this repo.
+- **Sign-in:** Google's button gives the page a signed token. The Worker checks Google's signature, the Client ID, the issuer, expiry and a verified email, then sets an `HttpOnly`, `Secure`, `SameSite=Lax` session cookie (60 days). No passwords exist anywhere. Sessions are stored as hashes.
+- **First sign-in:** pick a username (3 to 20 letters, numbers or underscores, unique ignoring capitals) and confirm 21+. Leaving before that signs them out.
+- **Saving:** pages still save to the browser. `account.js` notices saves to `parlay-analytics:v2`, `pa-money:v1` and `pa-dashboards:v1` (the same items "Save a file" backs up) and copies them to the account 1.5 seconds later. When a page opens, or comes back into view, anything newer from another device is loaded and the page reloads once. The last change wins.
+- **This browser and the account both have data** at sign-in: the person picks which to keep. Closing that question signs them out with nothing changed.
+- **Sign out** asks whether to also remove the data from this browser (checked by default, for shared computers). **Delete account** removes the account and everything saved in it.
+- **Only bettorsdata.com may call the account routes** (checked by `Origin`), so another site can't act for a signed-in visitor.
+- **Social section** (feed, likes, comments, follows, weekly leaderboard) comes next and builds on these accounts. The leaderboard will have both a % return board and a $ won board.
 
 ## How the numbers work (`assets/js/edge.js`)
 
@@ -81,6 +94,7 @@ The site was first called Parlay Analytics. The repo name, saved-data keys (`par
 - `assets/js/tabs.js`: the tab bar shared by both pages
 - `assets/js/slipin.js`: reads sportsbook slips into parlays
 - `assets/js/tour.js`: the first-visit intro. Edit the steps in `STEPS`
+- `assets/js/account.js`: Sign in, the account menu, and copying saves to the account
 - `assets/js/money.js`: the Money tab, the Place it form and CSV import
 - `assets/js/edge.js`: power ratings, rest spots, injury pricing, prop checks and the flags on game cards
 - `assets/js/search.js`: home, the question engine, and the answer, game, story and athlete pages. Add stat words in `STATS`, nicknames in `ALIAS`, example questions in `EX`.

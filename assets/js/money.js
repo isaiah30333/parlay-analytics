@@ -2,8 +2,9 @@
    MONEY — what you've really bet: profit and loss, by day, book, sport and type.
    Bets come from three places: parlays marked as placed, bets typed in, and a
    bet history file (CSV) from a sportsbook or another tracker.
-   Everything stays in this browser. There is no account sync: that needs a paid
-   service and a private server, and this page must never ask for a sportsbook login.
+   Saved in this browser, and in the person's BettorsData account when signed in
+   (account.js). There is no sportsbook account sync: that needs a paid service,
+   and this page must never ask for a sportsbook login.
    ===================================================================== */
 window.PAMoney = function (S) {
   "use strict";
@@ -176,7 +177,12 @@ window.PAMoney = function (S) {
       ${rest.length ? `<div class="mn-add">${rest.map((n) => `<button type="button" class="card" data-mn-app="${esc(n)}">${mark(n)}<b>${esc(n)}</b><span>+ Add</span></button>`).join("")}</div>` : ""}</div>
       <p class="muted small mn-note">Adding an app doesn't log you in to it, and bets don't sync by themselves yet. Never type a sportsbook password into this site.</p>
       ${data.cash.length ? `<h2 class="an-h">Deposits and withdrawals</h2><div class="card mn-list">${[...data.cash].sort((a, b) => b.at.localeCompare(a.at)).map((c) => `<div class="mn-bet">${mark(c.book)}<span class="mn-what"><b>${c.kind === "in" ? "Deposit" : "Withdrawal"}</b><span>${esc(dayTxt(c.at))} · ${esc(c.book)}</span></span><span class="mn-amt"><b class="mono">${usd(c.amt)}</b></span><button type="button" class="link-btn danger-link" data-mn-uncash="${esc(c.id)}">Delete</button></div>`).join("")}</div>` : ""}
-      <h2 class="an-h">Move or back up my data</h2><div class="card mn-move"><p>Your parlays, bets and dashboards are saved in this browser only. Save them to a file, then load that file on another device or web address.</p><div class="mn-btns"><button type="button" class="btn btn-sm" data-mn="backup">Save a file</button><label class="btn btn-ghost btn-sm si-file">Load a file<input type="file" id="mnRestore" accept=".json,application/json"></label></div></div>`;
+      <h2 class="an-h">Move or back up my data</h2><div class="card mn-move"><p>${moveNote()}</p><div class="mn-btns"><button type="button" class="btn btn-sm" data-mn="backup">Save a file</button><label class="btn btn-ghost btn-sm si-file">Load a file<input type="file" id="mnRestore" accept=".json,application/json"></label></div></div>`;
+  }
+  function moveNote() {
+    const A = window.PAAccount, u = A?.user();
+    if (u) return `Your parlays, bets and dashboards are saved to your account, ${esc(u.username)}, and show up wherever you sign in. You can also keep a copy in a file.`;
+    return `Your parlays, bets and dashboards are saved in this browser only. ${A?.on ? '<button type="button" class="link-btn" data-acct="signin">Sign in</button> to keep them on every device, or save' : "Save"} them to a file, then load that file on another device or web address.`;
   }
   const TABS = [["overview", "Overview"], ["bets", "Bets"], ["accounts", "My apps"]];
   const render = () => { if (S.view() === "money") $("#moneyView").innerHTML = ui.tab === "bets" ? betsHTML() : ui.tab === "accounts" ? accounts() : overview(); };
