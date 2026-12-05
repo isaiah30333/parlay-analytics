@@ -13,7 +13,9 @@ window.PALive = function (S) {
   const SITE = window.SITE || {}, API = SITE.accountApi || SITE.oddsApi || "";
   const on = !!(API && SITE.googleClientId);
   const me = () => window.PAAccount?.user?.() || null;
-  const POLL = 5000;
+  // how often to ask for new messages: every 5 seconds while people are talking, slowing to every
+  // 30 when it's quiet, and every minute when the chat is scrolled off screen. Nothing while the tab is hidden.
+  const FAST = 5000, SLOW = 30000, AWAY = 60000;
 
   async function api(path, body) {
     const r = await fetch(API + path, body ? { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { credentials: "include" });
@@ -29,7 +31,7 @@ window.PALive = function (S) {
   // ------------------------------------------------------------ chat
   const rooms = {};   // room -> { msgs, last, loaded, err, busy, draft }
   const R = (room) => (rooms[room] ||= { msgs: [], last: 0, loaded: false, err: "", busy: false, draft: "" });
-  let timer = null;
+  let timer = null, quiet = 0, busyAt = 0;
 
   function chatHTML(room, title) {
     if (!on) return "";
@@ -62,8 +64,8 @@ window.PALive = function (S) {
       : `<button type="button" class="btn btn-sm" data-lv-signin>Sign in to chat</button><span class="muted small">Anyone can read along.</span>`;
   }
   async function pull(room) {
-    const r = R(room);
-    if (r.busy) return;
+    const r = R(room), had = r.msgs.length;
+    if (r.busy) return 0;
     r.busy = true;
     try {
       const d = await api(`/chat?room=${encodeURIComponent(room)}${r.loaded && r.last ? `&after=${r.last}` : ""}`);
@@ -75,19 +77,33 @@ window.PALive = function (S) {
     } catch (e) { if (!r.loaded) r.err = "Couldn't load the chat. It'll try again in a moment."; }
     r.busy = false;
     document.querySelectorAll(`[data-chat="${CSS.escape(room)}"]`).forEach(paint);
+    return r.msgs.length - had;
   }
   // start following whatever chat is on the page; stops by itself once it's gone
   function mount(root = document) {
     const sec = root.querySelector("[data-chat]");
-    clearInterval(timer);
+    clearTimeout(timer);
     if (!sec) return;
     paint(sec);
-    pull(sec.dataset.chat);
-    timer = setInterval(() => {   // only the chat you can see, and only while the tab is open
-      const s = [...document.querySelectorAll("[data-chat]")].find((x) => !x.closest("[hidden]"));
-      if (s && !document.hidden) pull(s.dataset.chat);
-    }, POLL);
+    quiet = 0;
+    pull(sec.dataset.chat).then(() => wait(FAST));
   }
+  const shown = () => [...document.querySelectorAll("[data-chat]")].find((x) => !x.closest("[hidden]"));
+  function onScreen(el) { const b = el.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight && b.height > 0; }
+  let gap = 0;
+  function wait(ms) { clearTimeout(timer); gap = ms; timer = setTimeout(tick, ms); }
+  async function tick() {
+    const s = shown();
+    if (!s || document.hidden) return;   // gone, or the tab's in the background: coming back starts it again
+    const got = await pull(s.dataset.chat);
+    quiet = got > 0 ? 0 : quiet + 1;
+    const lively = Date.now() - busyAt < 60000;   // you typed or sent something in the last minute
+    wait(!onScreen(s) ? AWAY : lively || quiet < 3 ? FAST : quiet < 6 ? 10000 : quiet < 12 ? 20000 : SLOW);
+  }
+  // back on the tab, or the chat scrolled into view: check right away
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && shown()) { quiet = 0; wait(300); } });
+  let scrollT = 0;
+  addEventListener("scroll", () => { clearTimeout(scrollT); scrollT = setTimeout(() => { const s = shown(); if (s && gap === AWAY && onScreen(s)) wait(300); }, 400); }, { passive: true });
   // redraw a page without losing the chat in it (typing, focus and scroll stay put)
   function keep(el, draw) {
     const old = el.querySelector("[data-chat]"), f = old && old.contains(document.activeElement) ? document.activeElement : null;
@@ -110,7 +126,7 @@ window.PALive = function (S) {
     try {
       const { message } = await api("/chat", { room, body });
       r.msgs.push(message); r.last = Math.max(r.last, message.at); r.loaded = true;
-      inp.value = ""; r.draft = "";
+      inp.value = ""; r.draft = ""; busyAt = Date.now(); quiet = 0;
       sec.querySelector(".lv-msgs").dataset.seen = "";
       paint(sec);
     } catch (e) {
@@ -121,7 +137,7 @@ window.PALive = function (S) {
     inp.focus();
   }
   document.addEventListener("submit", (e) => { const f = e.target.closest?.("[data-lv-form]"); if (!f) return; e.preventDefault(); send(f); });
-  document.addEventListener("input", (e) => { const f = e.target.closest?.("[data-lv-form]"); if (f) R(f.closest("[data-chat]").dataset.chat).draft = e.target.value; });
+  document.addEventListener("input", (e) => { const f = e.target.closest?.("[data-lv-form]"); if (f) { R(f.closest("[data-chat]").dataset.chat).draft = e.target.value; if (Date.now() - busyAt > 5000 && quiet > 2) wait(300); busyAt = Date.now(); quiet = 0; } });
   document.addEventListener("click", async (e) => {
     const t = e.target.closest?.("[data-lv-signin],[data-lv-del],[data-lv-report]");
     if (!t) return;

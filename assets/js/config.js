@@ -33,6 +33,11 @@ window.SITE = {
   // Left empty on purpose: anything named here would be fetched from fonts.googleapis.com.
   fonts: {},
 
+  // Cloudflare Web Analytics (visit counts, no cookies). Cloudflare › Analytics & Logs › Web Analytics ›
+  // Add a site › bettorsdata.com, then paste the token from the snippet it shows (token: "…") here.
+  // It's public (it ends up in every page), so it's fine in this file.
+  analyticsToken: "",
+
   tickerTape: [],
 
   footerNote: "For tracking only. Not affiliated with any sportsbook. Gambling problem? Call 1-800-GAMBLER."

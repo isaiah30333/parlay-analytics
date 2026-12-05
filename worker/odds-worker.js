@@ -711,13 +711,46 @@ async function adminStats(env, now) {
   const days = Array.from({ length: 30 }, (_, i) => dayOf(now - (29 - i) * D));
   const count = (rows) => { const m = {}; rows.forEach((r) => { const d = dayOf(r.at); m[d] = (m[d] || 0) + 1; }); return days.map((d) => m[d] || 0); };
   const act = Object.fromEntries(active.map((r) => [r.day, r.n]));
+  // usernames made before the name rules, or that slipped through: flagged for a look
+  people.forEach((p) => { if (p.username && nameProblem(p.username)) p.flag = true; });
   return { at: now, totals: t, content: c, days, joins: count(joins), active: days.map((d) => act[d] || 0), signins: count(signins), events, people, feedback, reports };
 }
 
+// ---- usernames: like the big sportsbooks, nothing hateful, sexual, threatening or self-harm related,
+// nothing that pretends to be official, and no phone numbers. Names are checked "squashed": lowercase,
+// letters only, look-alike numbers read as letters (d1ck, sh1t) and repeated letters collapsed (fuuuck),
+// so the usual disguises don't get through. Words that could be part of an ordinary name (dick in
+// Dickerson, anal in analytics) only count as a whole word: split at underscores and capital letters.
+const LEET = { 0: "o", 1: "i", 2: "z", 3: "e", 4: "a", 5: "s", 6: "g", 7: "t", 8: "b", 9: "g" };
+const squash = (t) => String(t).toLowerCase().replace(/[0-9]/g, (d) => LEET[d]).replace(/[^a-z]/g, "").replace(/(.)\1+/g, "$1");
+const words = (list) => list.map(squash);
+// anywhere in the name
+const BAD_ANY = words(["nigger", "nigga", "niggah", "faggot", "fagget", "wetback", "raghead", "towelhead", "sandnigger", "retard", "hitler", "heilhitler", "siegheil",
+  "whitepower", "whitepride", "fuck", "fuk", "phuck", "fck", "shit", "bitch", "cunt", "whore", "slut", "asshole", "motherfucker", "porn", "blowjob", "handjob",
+  "cumshot", "jizz", "dildo", "penis", "vagina", "rapist", "pedophile", "pedofile", "paedo", "molest", "incest", "killyourself", "suicide", "selfharm",
+  "terrorist", "lynch", "genocide", "holocaust", "gasthejews",
+  // pretending to be us, staff, or a sportsbook
+  "bettorsdata", "official", "verified", "administrator", "moderator", "customerservice", "helpdesk",
+  "draftkings", "fanduel", "betmgm", "caesarssportsbook", "fanaticsbet", "fanaticssportsbook", "bet365", "prizepicks", "espn"]);
+// a whole word only
+const BAD_WORD = new Set(words(["fag", "dick", "cock", "pussy", "cum", "anal", "tits", "rape", "pedo", "nazi", "kys", "chink", "gook", "spic", "kike", "coon",
+  "dyke", "tranny", "jap", "ass", "admin", "mod", "staff", "support", "caesars"]));
+// ordinary words that contain one of the above
+const FINE = words(["nigeria", "scunthorpe", "shitake", "shiitake", "penistone", "cockburn", "therapist"]);
+function nameProblem(n) {
+  if (/\d{7,}/.test(n)) return "Don't put a phone number in your username.";
+  if (/kkk|1488/i.test(n)) return "That username isn't allowed.";
+  let all = squash(n);
+  for (const f of FINE) all = all.split(f).join("");
+  const parts = n.replace(/([a-z])([A-Z])/g, "$1_$2").split("_").map(squash).filter(Boolean);
+  if (BAD_ANY.some((w) => all.includes(w)) || parts.some((p) => BAD_WORD.has(p)) || BAD_WORD.has(squash(n)))
+    return "That username isn't allowed. Pick one that isn't offensive, sexual or threatening, and doesn't look official.";
+  return "";
+}
 function usernameProblem(n) {
   if (!/^[A-Za-z0-9_]{3,20}$/.test(n)) return "Use 3 to 20 letters, numbers or underscores.";
   if (RESERVED.has(n.toLowerCase())) return "That name is reserved.";
-  return "";
+  return nameProblem(n);
 }
 const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/me/terms", "/username", "/data", "/feedback", "/feed", "/topics", "/profile", "/users", "/leaderboard", "/admin", ...SOCIAL_WRITES]);
 

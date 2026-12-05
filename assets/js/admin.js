@@ -73,7 +73,7 @@
 
       <h2 class="an-h">Accounts <span class="muted">newest first</span></h2>
       <div class="card ad-people"><table class="ad-t"><thead><tr><th>Account</th><th>Joined</th><th>Last seen</th><th>Days active</th><th>Posts</th></tr></thead>
-        <tbody>${d.people.map((p) => `<tr><td>${p.username ? `<a href="index.html#u/${esc(p.username)}">${esc(p.username)}</a>` : `${esc(p.name || "Someone")} <span class="muted">(no username yet)</span>`}</td><td>${new Date(p.created_at).toLocaleDateString()}</td><td>${ago(p.seen_at)}</td><td class="mono">${n(p.days)}</td><td class="mono">${n(p.posts)}</td></tr>`).join("")}</tbody></table></div>
+        <tbody>${d.people.map((p) => `<tr><td>${p.username ? `<a href="index.html#u/${esc(p.username)}">${esc(p.username)}</a>${p.flag ? ` <span class="pill lost" title="Breaks the username rules. Rename it in D1: UPDATE users SET username = 'new_name' WHERE username = '${esc(p.username)}'">Name not allowed</span>` : ""}` : `${esc(p.name || "Someone")} <span class="muted">(no username yet)</span>`}</td><td>${new Date(p.created_at).toLocaleDateString()}</td><td>${ago(p.seen_at)}</td><td class="mono">${n(p.days)}</td><td class="mono">${n(p.posts)}</td></tr>`).join("")}</tbody></table></div>
 
       <p class="muted small ad-note">This page counts signed-in accounts. For everyone who visits, signed in or not (visits, pages, where they come from), use Cloudflare Web Analytics. Days active and sign-ins start counting from when this page was added.</p>`;
   }
