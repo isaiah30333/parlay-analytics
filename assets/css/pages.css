@@ -1061,3 +1061,7 @@ span.ph-new { display: flex; gap: 8px; }
 
 .mn-move { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 18px; }
 .mn-move p { flex: 1 1 320px; margin: 0; }
+
+/* no grab handle: the sheet does not drag */
+.sheet::before { display: none; }
+.sheet--page { padding-top: 30px; }
