@@ -123,20 +123,27 @@ async function googleKey(kid) {
   return jwk && crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
 }
 // The sign-in button hands the site a token signed by Google. Check it ourselves, never trust the browser.
+// Returns the token's contents, or { why } naming the check that failed (safe to show: no secrets in it).
 async function verifyGoogle(token, clientId) {
   const parts = String(token || "").split(".");
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3) return { why: "format" };
   let head, body;
-  try { head = JSON.parse(new TextDecoder().decode(unb64url(parts[0]))); body = JSON.parse(new TextDecoder().decode(unb64url(parts[1]))); } catch (_) { return null; }
-  if (head.alg !== "RS256" || !head.kid) return null;
+  try { head = JSON.parse(new TextDecoder().decode(unb64url(parts[0]))); body = JSON.parse(new TextDecoder().decode(unb64url(parts[1]))); } catch (_) { return { why: "format" }; }
+  if (head.alg !== "RS256" || !head.kid) return { why: "alg" };
   const key = await googleKey(head.kid);
-  if (!key) return null;
+  if (!key) return { why: "key" };
   const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, unb64url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
   const now = Date.now() / 1000;
-  if (!ok || body.aud !== clientId || !["accounts.google.com", "https://accounts.google.com"].includes(body.iss)) return null;
-  if (!(body.exp > now) || (body.iat && body.iat > now + 300) || !body.sub || body.email_verified !== true) return null;
+  if (!ok) return { why: "signature" };
+  if (body.aud !== clientId) return { why: "client-id" };
+  if (!["accounts.google.com", "https://accounts.google.com"].includes(body.iss)) return { why: "issuer" };
+  if (!(body.exp > now) || (body.iat && body.iat > now + 300)) return { why: "expired" };
+  if (!body.sub) return { why: "account" };
+  if (body.email_verified !== true && body.email_verified !== "true") return { why: "email" };
   return body;
 }
+// pasting into Cloudflare can bring along spaces, line breaks or quote marks
+const cleanId = (v) => String(v || "").trim().replace(/^["']|["']$/g, "").trim();
 
 const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, picture: u.picture, email: u.email, ready: !!(u.username && u.adult_at) });
 const cookieOf = (req) => (req.headers.get("Cookie") || "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === COOKIE)?.[1] || "";
@@ -156,8 +163,8 @@ async function account(req, env, url, send) {
   await ensureSchema(env.DB);
 
   if (path === "/auth/google" && method === "POST") {
-    const g = await verifyGoogle((await body()).credential, env.GOOGLE_CLIENT_ID);
-    if (!g) return send({ error: "That sign-in didn't check out. Try again." }, 401);
+    const g = await verifyGoogle((await body()).credential, cleanId(env.GOOGLE_CLIENT_ID));
+    if (g.why) return send({ error: `That sign-in didn't check out (${g.why}). Try again.`, why: g.why }, 401);
     let u = await env.DB.prepare("SELECT * FROM users WHERE google_sub = ?").bind(g.sub).first();
     if (u) await env.DB.prepare("UPDATE users SET email = ?, name = ?, picture = ?, seen_at = ? WHERE id = ?").bind(g.email || null, g.name || null, g.picture || null, now, u.id).run();
     else await env.DB.prepare("INSERT INTO users (id, google_sub, email, name, picture, created_at, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), g.sub, g.email || null, g.name || null, g.picture || null, now, now).run();
