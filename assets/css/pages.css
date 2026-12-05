@@ -1255,6 +1255,14 @@ span.ph-new { display: flex; gap: 8px; }
 .so-cform { display: flex; gap: 8px; } .so-cform .input { flex: 1; min-width: 0; font-size: 16px; }
 .so-empty { max-width: 560px; padding: 24px 0; }
 .so-feed { display: grid; gap: 14px; }
+.so-fol { font-size: .86rem; font-weight: 600; white-space: nowrap; }
+.so-sugg { max-width: 680px; padding: 12px 16px; }
+.so-sugg h2 { font-size: 1rem; margin: 0 0 8px; }
+.so-sugg ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.so-sugg li { display: flex; align-items: center; gap: 10px; }
+.so-sugg li .so-who { flex: 1; }
+.so-sugg-none { max-width: 680px; margin: 0; }
+.ph-row .so-mine + .btn { margin-left: 0; }
 .so-new { max-width: 680px; padding: 12px 14px; display: grid; gap: 8px; margin-bottom: 14px; }
 .so-new textarea { resize: vertical; min-height: 72px; font-size: 16px; }
 .so-new-row { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -31,7 +31,7 @@
    GET  /data?keys=a,b                           the saved items themselves
    PUT  /data  {key, value}                      save one item (value null removes it)
    Social (reading is open to everyone; posting, liking, commenting and following need an account):
-   GET  /feed?mode=all|following&topic=<t>&before=<ms>   newest posts, 20 at a time (topic: just that topic)
+   GET  /feed?mode=all|following&topic=<t>&before=<ms>   newest posts, 20 at a time: everyone's, or people you follow plus your own (topic: just that topic)
    GET  /topics                                  topics people posted about most this week
    GET  /profile?name=<username>                 a person's profile and posts
    POST /posts  {caption, topic, name, legs, stake, odds, showStake}   post anything: words, a parlay, or both
@@ -370,7 +370,7 @@ const POST_COLS = `p.id, p.at, p.name, p.legs, p.odds, p.caption, p.topic, CASE 
   r.price AS r_price, r.why AS r_why, r.result AS r_result, r.mult AS r_mult`;
 const POST_FROM = "FROM posts p JOIN users u ON u.id = p.user_id LEFT JOIN ranks r ON r.post_id = p.id";
 const postOut = (r) => ({ id: r.id, at: r.at, name: r.name, legs: JSON.parse(r.legs), odds: r.odds, stake: r.stake ?? null, caption: r.caption || "", topic: r.topic || "",
-  username: r.username, likes: r.likes, comments: r.comments, tails: r.tails, liked: !!r.liked, tailed: !!r.tailed, mine: !!r.mine,
+  username: r.username, likes: r.likes, comments: r.comments, tails: r.tails, liked: !!r.liked, tailed: !!r.tailed, followed: !!r.followed, mine: !!r.mine,
   rank: r.r_price != null ? { price: r.r_price, result: r.r_result || null, mult: r.r_mult ?? null } : r.r_why && r.mine ? { why: r.r_why } : null });
 const uid12 = () => b64url(crypto.getRandomValues(new Uint8Array(9)));
 async function tooMany(env, sql, args, n) { return ((await env.DB.prepare(sql).bind(...args).first())?.n || 0) >= n; }
@@ -378,14 +378,14 @@ async function tooMany(env, sql, args, n) { return ((await env.DB.prepare(sql).b
 async function social(req, env, url, send, me) {
   const path = url.pathname, now = Date.now(), my = me?.id || "";
   const b = req.method === "POST" ? await req.json().catch(() => ({})) : {};
-  const mineCols = `, EXISTS(SELECT 1 FROM likes x WHERE x.post_id = p.id AND x.user_id = ?) AS liked, EXISTS(SELECT 1 FROM tails y WHERE y.post_id = p.id AND y.user_id = ?) AS tailed, p.user_id = ? AS mine`;
+  const mineCols = `, EXISTS(SELECT 1 FROM likes x WHERE x.post_id = p.id AND x.user_id = ?) AS liked, EXISTS(SELECT 1 FROM tails y WHERE y.post_id = p.id AND y.user_id = ?) AS tailed, EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id) AS followed, p.user_id = ? AS mine`;
 
   if (path === "/feed") {
     const before = Number(url.searchParams.get("before")) || now + 1, following = url.searchParams.get("mode") === "following", topic = cleanTopic(url.searchParams.get("topic"));
     if (following && !me) return send({ error: "Not signed in" }, 401);
     const { results } = await env.DB.prepare(`SELECT ${POST_COLS}${mineCols} ${POST_FROM}
-      WHERE p.at < ? ${following ? "AND p.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?)" : ""} ${topic ? "AND p.topic = ? COLLATE NOCASE" : ""} ORDER BY p.at DESC LIMIT 20`)
-      .bind(my, my, my, before, ...(following ? [my] : []), ...(topic ? [topic] : [])).all();
+      WHERE p.at < ? ${following ? "AND (p.user_id = ? OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?))" : ""} ${topic ? "AND p.topic = ? COLLATE NOCASE" : ""} ORDER BY p.at DESC LIMIT 20`)
+      .bind(my, my, my, my, before, ...(following ? [my, my] : []), ...(topic ? [topic] : [])).all();
     return send({ posts: results.map(postOut) });
   }
   if (path === "/profile") {
@@ -396,7 +396,7 @@ async function social(req, env, url, send, me) {
     if (!u) return send({ error: "No one has that username." }, 404);
     const before = Number(url.searchParams.get("before")) || now + 1;
     const { results } = await env.DB.prepare(`SELECT ${POST_COLS}${mineCols} ${POST_FROM} WHERE p.user_id = ? AND p.at < ? ORDER BY p.at DESC LIMIT 20`)
-      .bind(my, my, my, u.id, before).all();
+      .bind(my, my, my, my, u.id, before).all();
     return send({ user: { username: u.username, joined: u.created_at, followers: u.followers, following: u.following, iFollow: !!u.me_follows, isMe: u.id === my }, posts: results.map(postOut) });
   }
   if (path === "/topics") {
