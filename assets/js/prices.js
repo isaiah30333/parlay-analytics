@@ -15,6 +15,12 @@ window.PAPrices = function (S) {
     soccer: { AGS: "player_goal_scorer_anytime", SOT: "player_shots_on_target", SH: "player_shots" },
   };
   const ORDER = ["fanduel", "draftkings", "betmgm", "williamhill_us", "fanatics", "espnbet", "betrivers", "hardrockbet"];
+  // not licensed in any US state, so never shown or called the best price
+  const OFFSHORE = new Set(["bovada", "betonlineag", "lowvig", "mybookieag", "betus", "betanysports", "gtbets", "everygame", "wagerweb"]);
+  // some sportsbooks' links are different in each state
+  const STATES = { az: "Arizona", co: "Colorado", ct: "Connecticut", dc: "Washington DC", de: "Delaware", ia: "Iowa", il: "Illinois", in: "Indiana", ks: "Kansas", ky: "Kentucky", la: "Louisiana", ma: "Massachusetts", md: "Maryland", mi: "Michigan", mo: "Missouri", ms: "Mississippi", nc: "North Carolina", nj: "New Jersey", nv: "Nevada", ny: "New York", oh: "Ohio", pa: "Pennsylvania", tn: "Tennessee", va: "Virginia", vt: "Vermont", wv: "West Virginia", wy: "Wyoming" };
+  const myState = () => { const v = S.store.get("pa-state"); return STATES[v] ? v : ""; };
+  const onshore = (g) => (g.books = g.books.filter((b) => !OFFSHORE.has(b.key)), g);
   const rank = (k) => (ORDER.includes(k) ? ORDER.indexOf(k) : 99);
 
   // ------------------------------------------------------------ loading
@@ -24,7 +30,7 @@ window.PAPrices = function (S) {
     const c = store[url];
     if (c && (c.busy || Date.now() - c.at < (c.data ? 300000 : 60000))) return c;
     const n = (store[url] = { busy: true, at: Date.now(), data: c?.data, updated: c?.updated });
-    n.p = fetch(BASE + url).then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error("odds"), { why: d.error }); n.data = d.data; n.updated = d.updated; })
+    n.p = fetch(BASE + url).then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error("odds"), { why: d.error }); n.data = Array.isArray(d.data) ? d.data.map(onshore) : d.data && onshore(d.data); n.updated = d.updated; })
       .catch((e) => { n.err = e.why || "offline"; }).finally(() => { n.busy = false; n.at = Date.now(); redraw(); });
     return n;
   }
@@ -47,7 +53,7 @@ window.PAPrices = function (S) {
     return { c, g };
   }
   // a link we can open as is: some sportsbooks' links need the bettor's state filled in
-  const link = (u) => { try { return u && !/[{}]/.test(decodeURIComponent(u)) && new URL(u).protocol === "https:" ? u : ""; } catch (_) { return ""; } };
+  const link = (raw) => { const st = myState(), u = raw && st ? raw.replaceAll("{state}", st) : raw; try { return u && !/[{}]/.test(decodeURIComponent(u)) && new URL(u).protocol === "https:" ? u : ""; } catch (_) { return ""; } };
   // which of two offers is better for the bettor: the number first, then the price
   const better = (kind, a, b) => { const d = kind === "spreads" ? b.pt - a.pt : kind === "Over" ? a.pt - b.pt : kind === "Under" ? b.pt - a.pt : 0; return d || toDec(b.p) - toDec(a.p); };
 
@@ -70,7 +76,7 @@ window.PAPrices = function (S) {
     };
     return `<div class="an-hrow"><h2 class="an-h">Prices by sportsbook</h2><span class="muted">${esc(stamp(c))}</span></div>
       <div class="seg an-seg" role="tablist" aria-label="Bet">${tabs.map(([t, l]) => `<button type="button" role="tab" data-px-tab="${t}" aria-selected="${t === k}">${l}</button>`).join("")}</div>
-      <div class="card px"><table><thead><tr><th></th>${cols.map(([l]) => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr><th scope="row">${esc(r.b.name)}</th>${r.o.map((o, i) => cell(r.b, o, i)).join("")}</tr>`).join("")}</tbody></table></div>`;
+      <div class="card px"><table><thead><tr><th></th>${cols.map(([l]) => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr><th scope="row">${esc(r.b.name)}</th>${r.o.map((o, i) => cell(r.b, o, i)).join("")}</tr>`).join("")}</tbody></table>${g.books.some((b) => /\{state\}/.test(b.link || "")) ? `<label class="px-state"><span>Your state, for BetMGM and BetRivers links</span><select class="input" data-px-state><option value="">Choose</option>${Object.entries(STATES).map(([v, l]) => `<option value="${v}" ${v === myState() ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}</div>`;
   }
 
   // ------------------------------------------------------------ player props
@@ -135,11 +141,17 @@ window.PAPrices = function (S) {
     for (const u of urls) { const x = new URL(u), m = x.searchParams.get("marketId"), s = x.searchParams.get("selectionId"); if (x.hostname !== "sportsbook.fanduel.com" || !/addToBetslip/i.test(x.pathname) || !m || !s) return ""; q.push(`marketId[${q.length}]=${encodeURIComponent(m)}&selectionId[${q.length}]=${encodeURIComponent(s)}`); }
     return q.length > 1 ? "https://sportsbook.fanduel.com/addToBetslip?" + q.join("&") : "";
   }
+  // DraftKings joins several picks with +. Ids are copied as they came, since some contain encoded characters
+  function draftkingsAll(urls) {
+    const ids = urls.map((u) => (new URL(u).hostname === "sportsbook.draftkings.com" ? (u.match(/[?&]outcomes=([^&]+)/) || [])[1] : ""));
+    return ids.length > 1 && ids.every(Boolean) ? "https://sportsbook.draftkings.com/?outcomes=" + ids.join("+") : "";
+  }
+  document.addEventListener("change", (e) => { if (e.target.matches("[data-px-state]")) { S.store.set("pa-state", e.target.value); redraw(true); } });
   document.addEventListener("click", (e) => {
     const t = e.target.closest("[data-px-tab],[data-px-props]");
     if (!t) return;
     if (t.dataset.pxTab) ui.tab = t.dataset.pxTab; else wanted.add(t.dataset.pxProps);
     redraw(true);
   });
-  return { html, bar, offers, propLine, propTable, legLinks, fanduelAll, has: !!BASE };
+  return { html, bar, offers, propLine, propTable, legLinks, fanduelAll, draftkingsAll, has: !!BASE };
 };

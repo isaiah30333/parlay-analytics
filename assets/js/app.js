@@ -3341,7 +3341,7 @@
     catch (_) { prompt("Copy this link:", url); }
   }
 
-  const prices = window.PAPrices({ esc, fmtOdds, fmtLine, toDec, redraw: (now) => (now ? ext.render(view) : rolesChanged()) });
+  const prices = window.PAPrices({ esc, store, fmtOdds, fmtLine, toDec, redraw: (now) => (now ? ext.render(view) : rolesChanged()) });
   const ext = window.PASearch({ prices,
     $, esc, face, headshot, getJSON, loadQ, enqueue, parseLog, logVal, propsFor, propOf, FAMILIES, SPORTS, urls, teamLink, playerLink, fmtWhen, fmtOdds, fmtLine, API, num0,
     availableProps, injuriesFor, injImpact, injRow, leaders, results, ago, normSummary, awayHome, teamOf, ymdLocal, NEWS_URL, storyId, newsMem, setLeague, nav, cache,
@@ -3355,7 +3355,7 @@
 
   const cash = window.PAMoney({
     $, esc, store, uid, ymdLocal, fmtOdds, toDec, parseOddsInput, toast, nav, SPORTS, slipTitle, slipPrice, slipResult, combined, dkLink,
-    fanduelAll: prices.fanduelAll,
+    fanduelAll: prices.fanduelAll, draftkingsAll: prices.draftkingsAll,
     legLinks: (leg) => { const g = games[gameKey(leg)]; return g?.teams && g.state === "pre" ? prices.legLinks(leg, { date: g.date, teams: g.teams }, sportOf(leg).family) : Promise.resolve([]); },
     slips: () => state.slips, view: () => view, changed: () => { save(); renderAll(); },
   });

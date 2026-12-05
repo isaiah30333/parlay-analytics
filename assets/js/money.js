@@ -246,9 +246,15 @@ window.PAMoney = function (S) {
       Promise.all(sl.legs.map((l) => S.legLinks(l).catch(() => []))).then((all) => {
         if (!f.isConnected) return;
         const lis = f.querySelectorAll(".mn-legs li");
-        all.forEach((links, i) => { const want = links.filter((x) => x.book !== "draftkings" || !lis[i].querySelector("a")).slice(0, 4); if (want.length) lis[i].insertAdjacentHTML("beforeend", `<span class="mn-more">${want.map((x) => `<a class="link-btn" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)} ${fmtOdds(x.price)} ↗</a>`).join("")}</span>`); });
-        const fd = all.map((l) => l.find((x) => x.book === "fanduel")?.url), one = fd.every(Boolean) && S.fanduelAll(fd);
-        if (one) f.querySelector(".mn-bkbtns").insertAdjacentHTML("afterbegin", `<a class="btn btn-ghost btn-sm" href="${esc(one)}" target="_blank" rel="noopener">Try all ${fd.length} on FanDuel ↗</a>`);
+        all.forEach((links, i) => {
+          if (!links.length) return;
+          if (links.some((x) => x.book === "draftkings")) lis[i].querySelector(":scope > a")?.remove();   // a link to the bet beats a link to the game
+          lis[i].insertAdjacentHTML("beforeend", `<span class="mn-more">${links.slice(0, 5).map((x) => `<a class="link-btn" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)} ${fmtOdds(x.price)} ↗</a>`).join("")}</span>`);
+        });
+        const box = f.querySelector(".mn-bkbtns"), one = (book, join) => { const u = all.map((l) => l.find((x) => x.book === book)?.url); return u.every(Boolean) ? join(u) : ""; };
+        const dk = one("draftkings", S.draftkingsAll), fd = one("fanduel", S.fanduelAll), btn = (u, n) => `<a class="btn btn-ghost btn-sm" href="${esc(u)}" target="_blank" rel="noopener">Try all ${all.length} on ${n} ↗</a>`;
+        if (dk) box.querySelector("a.btn")?.remove();
+        box.insertAdjacentHTML("afterbegin", (fd ? btn(fd, "FanDuel") : "") + (dk ? btn(dk, "DraftKings") : ""));
       });
       f.querySelector("[data-mn-copy]").onclick = () => navigator.clipboard.writeText(text).then(() => toast("Legs copied"), () => prompt("Copy these legs:", text)); });
   }

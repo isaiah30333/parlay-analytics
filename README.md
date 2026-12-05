@@ -57,6 +57,7 @@ A Cloudflare Worker at `https://api.bettorsdata.com` (address set in `config.js`
 
 - The API key is a secret on the Worker. **Never put it in this repo**, which is public.
 - Settings on the Worker: `ODDS_KEY` (secret), `CACHE` (KV namespace), and optional `DAILY_CREDITS` (15), `LINES_MINUTES` (240), `PROPS_MINUTES` (240). On the $30 plan try 600, 60 and 120.
+- Offshore sportsbooks in the feed (Bovada, BetOnline, MyBookie, BetUS, LowVig) are left out, see `OFFSHORE` in `prices.js`. BetMGM and BetRivers links need the bettor's state, which they pick under the price table.
 - Game lines cost 3 credits per league. Props cost up to 5 per game and only load when someone presses Compare sportsbooks.
 - `https://api.bettorsdata.com/status` shows whether it's set up and credits used today.
 - Changing the file here doesn't change the live Worker. Paste it into Cloudflare again.

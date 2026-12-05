@@ -1091,3 +1091,5 @@ span.ph-new { display: flex; gap: 8px; }
 .px-mini a { color: var(--accent); }
 .mn-legs li { flex-wrap: wrap; }
 .mn-more { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+
+.px-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px 0; border-top: 1px solid var(--border); font-size: .86rem; color: var(--text-muted); }
