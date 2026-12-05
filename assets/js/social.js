@@ -1,6 +1,9 @@
 /* =====================================================================
    SOCIAL — #social (everyone's public parlays), #social/following, and
-   #u/<username> profiles. Likes, comments, follows, reports.
+   #social/leaderboard (the week's % and $ boards), and #u/<username>
+   profiles. Likes, comments, follows, reports.
+   Leaderboard prices are the server's own, looked up when a parlay is
+   posted (see the leaderboard section of worker/odds-worker.js).
    Parlays are private unless someone presses "Post" on one (app.js ticket
    footer → post()). Each post's legs are graded live in the viewer's browser,
    from ESPN, the same way as your own parlays, so results can't be faked.
@@ -25,11 +28,12 @@ window.PASocial = function (S) {
   const signedIn = () => { if (me()) return true; window.PAAccount?.signIn?.(); return false; };
 
   // ------------------------------------------------------------ what's on screen
-  const ui = { mode: "all", user: "", lists: {}, profiles: {}, open: {}, comments: {}, busy: {}, menu: "" };
-  const key = () => (ui.mode === "user" ? "u:" + ui.user : ui.mode);
+  const ui = { mode: "all", user: "", lists: {}, profiles: {}, open: {}, comments: {}, busy: {}, menu: "", week: "", board: "pct" };
+  const key = () => (ui.mode === "user" ? "u:" + ui.user : ui.mode === "board" ? "board:" + (ui.week || "now") : ui.mode);
   function route(h) {
     let m;
     if (h === "#social" || h === "#social/following") { ui.mode = h.endsWith("following") ? "following" : "all"; return true; }
+    if (h === "#social/leaderboard") { ui.mode = "board"; return true; }
     if ((m = h.match(/^#u\/([A-Za-z0-9_]{3,20})$/))) { ui.mode = "user"; ui.user = m[1]; return true; }
     return false;
   }
@@ -37,6 +41,12 @@ window.PASocial = function (S) {
     const k = key();
     if (ui.lists[k] && !force) return;
     if (ui.mode === "following" && !me()) { ui.lists[k] = { posts: [], need: true }; return; }
+    if (ui.mode === "board") {
+      const b = (ui.lists[k] = { posts: [], loading: true });
+      api("/leaderboard" + (ui.week ? "?week=" + ui.week : "")).then((d) => { b.data = d; ui.thisWeek = d.thisWeek; })
+        .catch(() => { b.err = "Couldn't load the leaderboard. Try again in a minute."; }).finally(() => { b.loading = false; draw(); });
+      return;
+    }
     const list = (ui.lists[k] = { posts: ui.lists[k]?.posts || [], loading: true });
     const path = ui.mode === "user" ? "/profile?name=" + encodeURIComponent(ui.user) : "/feed?mode=" + ui.mode;
     api(path).then((d) => { list.posts = d.posts; list.more = d.posts.length === 20; if (d.user) ui.profiles[ui.user] = d.user; S.changed(); })
@@ -65,7 +75,7 @@ window.PASocial = function (S) {
     if (s < 7 * 86400) return `${Math.floor(s / 86400)}d`;
     return new Date(ms).toLocaleDateString([], { month: "short", day: "numeric", ...(s > 300 * 86400 ? { year: "numeric" } : {}) });
   }
-  const TABS = [["all", "Feed", "#social"], ["following", "Following", "#social/following"]];
+  const TABS = [["all", "Feed", "#social"], ["following", "Following", "#social/following"], ["board", "Leaderboard", "#social/leaderboard"]];
   function head() {
     if (ui.mode === "user") {
       const p = ui.profiles[ui.user];
@@ -100,7 +110,9 @@ window.PASocial = function (S) {
       ${p.caption ? `<p class="so-cap">${esc(p.caption)}</p>` : ""}
       <div class="so-slip"><div class="so-slip-h"><b>${esc(p.name)}</b><span class="muted small">${p.legs.length} leg${p.legs.length === 1 ? "" : "s"}</span><span class="so-spacer"></span>
         <b class="mono">${price ? fmtOdds(price.am) : "—"}</b>${p.stake != null && dec ? `<span class="muted small">${money(p.stake)} to win ${money(p.stake * dec - p.stake)}</span>` : ""}</div>
-        <ol class="tk-legs">${p.legs.map((l, i) => legRow(l, st.results[i])).join("")}</ol></div>
+        <ol class="tk-legs">${p.legs.map((l, i) => legRow(l, st.results[i])).join("")}</ol>
+        ${p.rank?.price != null ? `<p class="so-rank"><a href="#social/leaderboard">Ranked</a> at <b class="mono">${fmtOdds(p.rank.price)}</b>, the market price when posted${p.rank.result ? ` · <span class="pill ${p.rank.result === "won" ? "won" : p.rank.result === "lost" ? "lost" : "push"}">${p.rank.result === "won" ? "Won" : p.rank.result === "lost" ? "Lost" : "Push"}</span>` : ""}</p>`
+          : p.rank?.why ? `<p class="so-rank muted">Not ranked: ${esc(p.rank.why)}</p>` : ""}</div>
       <footer class="so-foot">
         <button type="button" class="so-act ${p.liked ? "on" : ""}" data-so-like="${esc(p.id)}" aria-pressed="${p.liked}" aria-label="${p.liked ? "Unlike" : "Like"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>${p.likes || ""}</span></button>
         <button type="button" class="so-act" data-so-comments="${esc(p.id)}" aria-expanded="${open}" aria-label="Comments"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4 3.5V17H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg><span>${p.comments || ""}</span></button>
@@ -113,11 +125,42 @@ window.PASocial = function (S) {
     </article>`;
   }
 
+  // ------------------------------------------------------------ leaderboard
+  const addDays = (w, n) => new Date(Date.parse(w + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+  const weekLabel = (w) => new Date(w + "T12:00:00Z").toLocaleDateString([], { month: "short", day: "numeric", timeZone: "UTC" });
+  const signed = (v, f) => (v > 0 ? "+" : v < 0 ? "−" : "") + f(Math.abs(v));
+  const pctTxt = (v) => signed(v, (x) => x.toFixed(1) + "%");
+  const cashTxt = (v) => signed(v, money);
+  function drawBoard(el, b) {
+    const d = b.data, w = d?.week || ui.week, now = ui.thisWeek || w, cash = ui.board === "cash";
+    const rows = d ? (cash ? d.cash : d.pct) : [];
+    const u = me(), m = d?.mine;
+    const nav = `<div class="so-bnav"><button type="button" class="btn btn-ghost btn-sm" data-so-week="-7" aria-label="Previous week">‹</button>
+      <b>${w ? (w === now ? "This week" : "Week of " + weekLabel(w)) : "This week"}</b>
+      <button type="button" class="btn btn-ghost btn-sm" data-so-week="7" aria-label="Next week" ${!w || w >= now ? "disabled" : ""}>›</button>
+      <span class="so-spacer"></span><div class="seg" role="tablist" aria-label="Board">${[["pct", "% return"], ["cash", "$ won"]].map(([k, l]) => `<button type="button" role="tab" data-so-board="${k}" aria-selected="${ui.board === k}">${l}</button>`).join("")}</div></div>`;
+    const table = !d ? `<p class="muted pad">${b.loading ? "Loading…" : esc(b.err || "")}</p>`
+      : !rows.length ? `<div class="so-empty muted"><p>${cash ? "No one on the $ board yet this week." : `No one has ${d.minRanked} settled ranked parlays yet this week.`}</p></div>`
+      : `<div class="card so-board"><table><thead><tr><th>#</th><th>Bettor</th><th>Parlays</th><th>${cash ? "Won" : "Return"}</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${u && r.username === u.username ? "me" : ""}">
+          <td class="mono">${i + 1}</td><td><a class="so-who" href="#u/${esc(r.username)}">${avatar(r.username, "so-av-sm")}<b>${esc(r.username)}</b></a></td>
+          <td><span class="mono">${r.n}</span> <span class="muted small">${r.wins}–${r.losses}</span></td>
+          <td class="mono ${(cash ? r.net : r.roi) > 0 ? "up" : (cash ? r.net : r.roi) < 0 ? "down" : ""}">${cash ? cashTxt(r.net) : pctTxt(r.roi)}</td></tr>`).join("")}</tbody></table></div>`;
+    const mine = u && m && (m.n || m.pending) ? `<p class="so-mineb">You this week: ${m.n} settled (${m.wins}–${m.losses})${m.n ? `, ${pctTxt(m.roi)} return` : ""}${m.cash != null ? `, ${cashTxt(m.cash)}` : ""}${m.pending ? ` · ${m.pending} still going` : ""}.</p>` : "";
+    el.innerHTML = `${nav}${mine}${table}
+      <details class="so-how"><summary>How the leaderboard works</summary>
+        <p>A parlay is ranked when you post it before its first game starts, it's all game lines (moneyline, spread, total or draw), and it has one leg per game. Player props and same-game parlays aren't ranked yet.</p>
+        <p>We look up the market price (DraftKings) the moment you post and use that, not the odds you entered, so no one can make up a price.</p>
+        <p><b>% return</b> is your average profit per parlay, counting each as 1 unit. You need ${d?.minRanked || 3} settled ranked parlays in the week to show up.</p>
+        <p><b>$ won</b> counts only parlays posted with the stake shown, and at most ${money(d?.stakeCap || 1000)} of each stake.</p>
+        <p>A parlay counts in the week it settles. Weeks start Monday. Taking a post down after its first game starts doesn't remove its result.</p></details>`;
+  }
+
   function draw() {
     const el = $("#socialView");
     if (!el || S.view() !== "social") return;
     const list = ui.lists[key()];
     if (!list) { load(); return draw(); }
+    if (ui.mode === "board") return drawBoard(el, list);
     const empty = ui.mode === "following" ? (list.need ? `<p><button type="button" class="link-btn" data-acct="signin">Sign in</button> to see posts from people you follow.</p>` : `<p>Posts from people you follow show up here. Find people in the <a href="#social">Feed</a> and tap their name.</p>`)
       : ui.mode === "user" ? `<p>${ui.profiles[ui.user]?.isMe ? "You haven't posted a parlay yet. Press Post on any parlay in My Parlays." : "No public parlays yet."}</p>`
       : `<p>No one has posted yet. Press <b>Post</b> on one of your parlays to be first.</p>`;
@@ -175,7 +218,8 @@ window.PASocial = function (S) {
     try { await api("/report", { ...what, reason }); toast("Thanks. We'll take a look."); } catch (e) { toast(e.message); }
   }
   async function takeDown(id) {
-    if (!confirm("Take this post down? Its likes and comments go with it. Your parlay stays in My Parlays.")) return;
+    const ranked = findPost(id)[0]?.rank?.price != null;
+    if (!confirm(`Take this post down? Its likes and comments go with it. Your parlay stays in My Parlays.${ranked ? " If a game has started, its result still counts on the leaderboard." : ""}`)) return;
     try { await api("/posts/delete", { id }); Object.values(ui.lists).forEach((l) => { if (l.posts) l.posts = l.posts.filter((p) => p.id !== id); }); S.unposted(id); draw(); toast("Post taken down"); }
     catch (e) { toast(e.message); }
   }
@@ -197,7 +241,8 @@ window.PASocial = function (S) {
     dlg.innerHTML = `<form class="acct-in" novalidate><header><h2>Post to Social</h2><button type="button" class="x" data-so-close aria-label="Close">×</button></header>
       <p class="muted small">${esc(sl.name)} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}${c ? ` · ${fmtOdds(c.am)}` : ""}</p>
       <label class="fld"><span>Say something (optional)</span><textarea class="input" name="caption" rows="3" maxlength="500" placeholder="Why you like it"></textarea></label>
-      <label class="acct-check"><input type="checkbox" name="showStake"> <span>Show my stake (${money(sl.stake)})</span></label>
+      <label class="acct-check"><input type="checkbox" name="showStake"> <span>Show my stake (${money(sl.stake)}). Needed for the $ leaderboard; up to $1,000 counts.</span></label>
+      <p class="muted small">Goes on the leaderboard if it's all moneylines, spreads and totals, one leg per game. We use the market price at the moment you post.</p>
       <p class="muted small">Anyone can see this post, even people who aren't signed in. You can take it down at any time.</p>
       <p class="mn-err" role="alert"></p>
       <footer><button type="button" class="btn btn-ghost btn-sm" data-so-close>Cancel</button><button type="submit" class="btn btn-sm">Post</button></footer></form>`;
@@ -208,9 +253,9 @@ window.PASocial = function (S) {
       e.preventDefault();
       f.querySelector('[type="submit"]').disabled = true;
       try {
-        const { id } = await api("/posts", { name: sl.name, legs: sl.legs, stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, caption: f.caption.value, showStake: f.showStake.checked });
+        const { id, rank } = await api("/posts", { name: sl.name, legs: sl.legs, stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, caption: f.caption.value, showStake: f.showStake.checked });
         dlg.close(); fresh(); S.posted(sl, id);
-        toast("Posted to Social");
+        toast(rank?.price != null ? `Posted and ranked at ${fmtOdds(rank.price)}` : "Posted. Not ranked: see the post for why");
       } catch (x) { f.querySelector(".mn-err").textContent = x.message; f.querySelector('[type="submit"]').disabled = false; }
     };
   }
@@ -218,6 +263,10 @@ window.PASocial = function (S) {
   document.addEventListener("click", (e) => {
     const tab = e.target.closest("[data-so-tab]");
     if (tab) return nav(tab.dataset.soTab);
+    const bd = e.target.closest("[data-so-board]");
+    if (bd) { ui.board = bd.dataset.soBoard; return draw(); }
+    const wk = e.target.closest("[data-so-week]");
+    if (wk && ui.thisWeek) { const cur = ui.week || ui.thisWeek, next = addDays(cur, +wk.dataset.soWeek); ui.week = next >= ui.thisWeek ? "" : next; return draw(); }
     const t = e.target.closest("[data-so-like],[data-so-comments],[data-so-copy],[data-so-menu],[data-so-del],[data-so-report],[data-so-cdel],[data-so-creport],[data-so-follow],[data-so-more]");
     if (!t) { if (ui.menu && !e.target.closest(".so-menu")) { ui.menu = ""; draw(); } return; }
     const d = t.dataset;

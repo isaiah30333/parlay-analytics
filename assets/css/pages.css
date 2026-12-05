@@ -1253,3 +1253,22 @@ span.ph-new { display: flex; gap: 8px; }
 .so-counts { display: flex; gap: 16px; flex-wrap: wrap; margin: 4px 0 0; font-size: .92rem; }
 :root.has-hero-img .page-head .so-counts { color: rgba(255,255,255,.88); }
 .so-follow { margin-left: auto; }
+.so-rank { margin: 6px 0 2px; font-size: .86rem; line-height: 1.7; }
+.so-rank .pill { margin-left: 2px; vertical-align: 1px; }
+.so-rank a { color: var(--accent); font-weight: 600; }
+.so-bnav { max-width: 680px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.so-bnav b { min-width: 104px; text-align: center; }
+.so-mineb { max-width: 680px; margin: 0 0 12px; font-size: .92rem; color: var(--text-muted); }
+.so-board { max-width: 680px; padding: 4px 0; overflow-x: auto; }
+.so-board table { width: 100%; border-collapse: collapse; }
+.so-board th { text-align: left; font-size: .78rem; font-weight: 600; color: var(--text-muted); padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.so-board td { padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.so-board tr:last-child td { border-bottom: 0; }
+.so-board th:last-child, .so-board td:last-child { text-align: right; }
+.so-board td:first-child { width: 2.5em; color: var(--text-muted); }
+.so-board tr.me td { background: var(--accent-soft); }
+.so-board .up { color: var(--up); font-weight: 600; } .so-board .down { color: var(--down); }
+.so-how { max-width: 680px; margin-top: 16px; font-size: .9rem; color: var(--text-muted); }
+.so-how summary { cursor: pointer; color: var(--text); font-weight: 600; }
+.so-how p { margin: 8px 0 0; }
+@media (max-width: 560px) { .so-board th, .so-board td { padding: 8px 8px; } .so-bnav .seg { width: 100%; } .so-bnav .seg button { flex: 1; } }

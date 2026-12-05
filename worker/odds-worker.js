@@ -41,6 +41,12 @@
    POST /follow  {username, on}                  follow or unfollow someone
    POST /report  {post | comment, reason}        flag something for review
                                                  (SELECT * FROM reports ORDER BY at DESC)
+   GET  /leaderboard?week=YYYY-MM-DD             a week's % board and $ board (weeks start Monday, US Eastern)
+   Leaderboard: when a parlay is posted, the server looks up each leg's market price itself
+   (DraftKings, from ESPN) and keeps that, not what the poster typed. Ranked parlays are game
+   lines only (moneyline, spread, total, draw), one leg per game, every game not yet started.
+   The server settles them from ESPN final scores: on a schedule if a Cron Trigger is set on
+   this Worker (every 15 minutes is plenty), and also whenever someone opens the leaderboard.
    POST /feedback  {kind, message, email}        anyone can send; signed-in people are named
                                                  (read it in Cloudflare: D1 › bettorsdata › Console,
                                                   SELECT * FROM feedback ORDER BY at DESC)
@@ -122,6 +128,12 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS follows (follower_id TEXT NOT NULL, followee_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (follower_id, followee_id))`,
   `CREATE INDEX IF NOT EXISTS follows_followee ON follows(followee_id)`,
   `CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, user_id TEXT NOT NULL, post_id TEXT, comment_id TEXT, reason TEXT)`,
+  // one row per post: price is the server's own market price (null and why when it can't be ranked).
+  // Kept when a post is taken down after its first game starts, so losers can't be erased.
+  `CREATE TABLE IF NOT EXISTS ranks (post_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, at INTEGER NOT NULL, price INTEGER, why TEXT, legs TEXT,
+     first_start INTEGER, last_start INTEGER, stake REAL, result TEXT, mult REAL, week TEXT, settled_at INTEGER, checked_at INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS ranks_week ON ranks(week, user_id)`,
+  `CREATE INDEX IF NOT EXISTS ranks_open ON ranks(result, last_start)`,
 ];
 const FEEDBACK_KINDS = new Set(["idea", "bug", "other"]);
 let schemaReady = null;
@@ -230,7 +242,7 @@ async function account(req, env, url, send) {
     return send({ ok: true });
   }
 
-  if (method === "GET" && (path === "/feed" || path === "/profile" || path === "/comments")) return social(req, env, url, send, me);
+  if (method === "GET" && (path === "/feed" || path === "/profile" || path === "/comments" || path === "/leaderboard")) return social(req, env, url, send, me);
 
   if (path === "/auth/signout" && method === "POST") {
     if (me) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(me.token_hash).run();
@@ -259,6 +271,7 @@ async function account(req, env, url, send) {
       env.DB.prepare("DELETE FROM posts WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM follows WHERE follower_id = ? OR followee_id = ?").bind(me.id, me.id),
       env.DB.prepare("DELETE FROM reports WHERE user_id = ?").bind(me.id),
+      env.DB.prepare("DELETE FROM ranks WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM users WHERE id = ?").bind(me.id),
     ]);
@@ -313,9 +326,12 @@ function cleanLegs(legs) {
   return text.length <= MAX_LEGS_TEXT ? text : null;
 }
 const POST_COLS = `p.id, p.at, p.name, p.legs, p.odds, p.caption, CASE WHEN p.show_stake = 1 THEN p.stake END AS stake, u.username,
-  (SELECT count(*) FROM likes l WHERE l.post_id = p.id) AS likes, (SELECT count(*) FROM comments c WHERE c.post_id = p.id) AS comments`;
+  (SELECT count(*) FROM likes l WHERE l.post_id = p.id) AS likes, (SELECT count(*) FROM comments c WHERE c.post_id = p.id) AS comments,
+  r.price AS r_price, r.why AS r_why, r.result AS r_result, r.mult AS r_mult`;
+const POST_FROM = "FROM posts p JOIN users u ON u.id = p.user_id LEFT JOIN ranks r ON r.post_id = p.id";
 const postOut = (r) => ({ id: r.id, at: r.at, name: r.name, legs: JSON.parse(r.legs), odds: r.odds, stake: r.stake ?? null, caption: r.caption || "",
-  username: r.username, likes: r.likes, comments: r.comments, liked: !!r.liked, mine: !!r.mine });
+  username: r.username, likes: r.likes, comments: r.comments, liked: !!r.liked, mine: !!r.mine,
+  rank: r.r_price != null ? { price: r.r_price, result: r.r_result || null, mult: r.r_mult ?? null } : r.r_why && r.mine ? { why: r.r_why } : null });
 const uid12 = () => b64url(crypto.getRandomValues(new Uint8Array(9)));
 async function tooMany(env, sql, args, n) { return ((await env.DB.prepare(sql).bind(...args).first())?.n || 0) >= n; }
 
@@ -327,7 +343,7 @@ async function social(req, env, url, send, me) {
   if (path === "/feed") {
     const before = Number(url.searchParams.get("before")) || now + 1, following = url.searchParams.get("mode") === "following";
     if (following && !me) return send({ error: "Not signed in" }, 401);
-    const { results } = await env.DB.prepare(`SELECT ${POST_COLS}${mineCols} FROM posts p JOIN users u ON u.id = p.user_id
+    const { results } = await env.DB.prepare(`SELECT ${POST_COLS}${mineCols} ${POST_FROM}
       WHERE p.at < ? ${following ? "AND p.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?)" : ""} ORDER BY p.at DESC LIMIT 20`)
       .bind(my, my, before, ...(following ? [my] : [])).all();
     return send({ posts: results.map(postOut) });
@@ -339,9 +355,26 @@ async function social(req, env, url, send, me) {
       FROM users WHERE username = ? AND adult_at IS NOT NULL`).bind(my, url.searchParams.get("name") || "").first();
     if (!u) return send({ error: "No one has that username." }, 404);
     const before = Number(url.searchParams.get("before")) || now + 1;
-    const { results } = await env.DB.prepare(`SELECT ${POST_COLS}${mineCols} FROM posts p JOIN users u ON u.id = p.user_id WHERE p.user_id = ? AND p.at < ? ORDER BY p.at DESC LIMIT 20`)
+    const { results } = await env.DB.prepare(`SELECT ${POST_COLS}${mineCols} ${POST_FROM} WHERE p.user_id = ? AND p.at < ? ORDER BY p.at DESC LIMIT 20`)
       .bind(my, my, u.id, before).all();
     return send({ user: { username: u.username, joined: u.created_at, followers: u.followers, following: u.following, iFollow: !!u.me_follows, isMe: u.id === my }, posts: results.map(postOut) });
+  }
+  if (path === "/leaderboard") {
+    const week = /^\d{4}-\d\d-\d\d$/.test(url.searchParams.get("week") || "") ? url.searchParams.get("week") : weekOf(now);
+    const q = (sql, ...a) => env.DB.prepare(sql).bind(...a).all().then((x) => x.results);
+    const [pct, cash, mine] = await Promise.all([
+      q(`SELECT u.username, count(*) n, sum(r.result = 'won') wins, sum(r.result = 'lost') losses, sum(r.mult) - count(*) net FROM ranks r JOIN users u ON u.id = r.user_id
+        WHERE r.week = ? GROUP BY r.user_id HAVING count(*) >= ? ORDER BY (sum(r.mult) - count(*)) * 1.0 / count(*) DESC, n DESC LIMIT 50`, week, MIN_RANKED),
+      q(`SELECT u.username, count(*) n, sum(r.result = 'won') wins, sum(r.result = 'lost') losses, sum(r.stake * (r.mult - 1)) net, sum(r.stake) staked FROM ranks r JOIN users u ON u.id = r.user_id
+        WHERE r.week = ? AND r.stake IS NOT NULL GROUP BY r.user_id ORDER BY net DESC, staked DESC LIMIT 50`, week),
+      my ? q(`SELECT count(*) n, sum(result = 'won') wins, sum(result = 'lost') losses, sum(mult) - count(*) net, sum(stake * (mult - 1)) cash, sum(stake) staked,
+        (SELECT count(*) FROM ranks WHERE user_id = ? AND price IS NOT NULL AND result IS NULL) pending FROM ranks WHERE user_id = ? AND week = ?`, my, my, week) : [],
+    ]);
+    const roi = (r) => Math.round((r.net / r.n) * 1000) / 10;
+    return send({ week, thisWeek: weekOf(now), minRanked: MIN_RANKED, stakeCap: STAKE_CAP,
+      pct: pct.map((r) => ({ username: r.username, n: r.n, wins: r.wins, losses: r.losses, roi: roi(r) })),
+      cash: cash.map((r) => ({ username: r.username, n: r.n, wins: r.wins, losses: r.losses, net: Math.round(r.net * 100) / 100, staked: r.staked })),
+      mine: mine[0] ? { n: mine[0].n, wins: mine[0].wins || 0, losses: mine[0].losses || 0, roi: mine[0].n ? roi(mine[0]) : null, cash: mine[0].staked ? Math.round(mine[0].cash * 100) / 100 : null, pending: mine[0].pending } : null });
   }
   if (path === "/comments" && req.method === "GET") {
     const { results } = await env.DB.prepare(`SELECT c.id, c.at, c.body, u.username, c.user_id = ? AS mine, p.user_id = ? AS on_mine
@@ -356,10 +389,15 @@ async function social(req, env, url, send, me) {
     const stake = Number(b.stake) > 0 ? Math.min(Math.round(Number(b.stake) * 100) / 100, 1e6) : null;
     const odds = Number.isInteger(b.odds) && Math.abs(b.odds) >= 100 && Math.abs(b.odds) < 1e7 ? b.odds : null;
     if (await tooMany(env, "SELECT count(*) n FROM posts WHERE user_id = ? AND at > ?", [me.id, now - 864e5], 20)) return send({ error: "That's 20 posts today. Try again tomorrow." }, 429);
-    const id = uid12();
-    await env.DB.prepare("INSERT INTO posts (id, user_id, at, name, legs, stake, odds, show_stake, caption) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, me.id, now, name, legs, stake, odds, b.showStake ? 1 : 0, caption || null).run();
-    return send({ id });
+    const id = uid12(), lock = await lockPrices(JSON.parse(legs), now).catch(() => ({ why: "We couldn't reach the scores feed to check prices." }));
+    const counted = lock.price != null && b.showStake && stake ? Math.min(stake, STAKE_CAP) : null;
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO posts (id, user_id, at, name, legs, stake, odds, show_stake, caption) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(id, me.id, now, name, legs, stake, odds, b.showStake ? 1 : 0, caption || null),
+      env.DB.prepare("INSERT INTO ranks (post_id, user_id, at, price, why, legs, first_start, last_start, stake) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(id, me.id, now, lock.price ?? null, lock.why || null, lock.legs ? JSON.stringify(lock.legs) : null, lock.first ?? null, lock.last ?? null, counted),
+    ]);
+    return send({ id, rank: lock.price != null ? { price: lock.price, stake: counted } : { why: lock.why } });
   }
   if (path === "/posts/delete") {
     const p = await env.DB.prepare("SELECT user_id FROM posts WHERE id = ?").bind(String(b.id || "")).first();
@@ -367,6 +405,8 @@ async function social(req, env, url, send, me) {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM likes WHERE post_id = ?").bind(b.id), env.DB.prepare("DELETE FROM comments WHERE post_id = ?").bind(b.id),
       env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(b.id),
+      // a ranked parlay's result still counts once its first game has started
+      env.DB.prepare("DELETE FROM ranks WHERE post_id = ? AND (price IS NULL OR first_start > ?)").bind(b.id, now),
     ]);
     return send({ ok: true });
   }
@@ -411,15 +451,111 @@ async function social(req, env, url, send, me) {
   return send({ error: "Not found" }, 404);
 }
 
+// ===================================================================== leaderboard
+const ESPN = "https://site.api.espn.com/apis/site/v2/sports/";
+const STAKE_CAP = 1000, MIN_RANKED = 3;
+const RANKED_MARKETS = new Set(["ml", "spread", "total", "draw"]);
+const ET = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" });
+// the Monday (US Eastern) that starts the week a moment falls in, as YYYY-MM-DD
+function weekOf(ms) {
+  const p = Object.fromEntries(ET.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  const back = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(p.weekday);
+  return new Date(Date.UTC(+p.year, +p.month - 1, +p.day - back)).toISOString().slice(0, 10);
+}
+const num = (v) => { if (v == null || v === "") return null; if (/even/i.test(String(v))) return 100; const x = Number(String(v).replace(/^[ou]/i, "")); return isFinite(x) ? x : null; };
+const toDec = (am) => (am > 0 ? 1 + am / 100 : 1 + 100 / -am);
+const toAm = (d) => (d >= 2 ? Math.round((d - 1) * 100) : Math.round(-100 / (d - 1)));
+async function espnGame(path, id) {
+  if (!/^[a-z-]+\/[a-z0-9.-]+$/.test(path) || !/^\d+$/.test(String(id))) throw new Error("bad game");
+  const r = await fetch(`${ESPN}${path}/summary?event=${id}`, { cf: { cacheTtl: 30 } });
+  if (!r.ok) throw new Error("espn " + r.status);
+  const d = await r.json(), c = d.header?.competitions?.[0];
+  if (!c) throw new Error("no game");
+  const st = c.status?.type || {};
+  return { state: st.state, status: st.name || "", date: Date.parse(c.date), odds: d.pickcenter?.[0] || d.odds?.[0] || null,
+    teams: (c.competitors || []).map((x) => ({ id: String(x.team?.id ?? x.id), home: x.homeAway === "home", score: Number(x.score?.value ?? x.score) || 0 })) };
+}
+// the market's price (and number) for one leg right now: DraftKings, as ESPN shows it
+function marketPrice(leg, g) {
+  const o = g.odds, t = g.teams.find((x) => x.id === String(leg.teamId)), k = t ? (t.home ? "home" : "away") : "";
+  if (!o) return null;
+  if (leg.market === "ml") return k ? { odds: num(o.moneyline?.[k]?.close?.odds ?? o[k + "TeamOdds"]?.moneyLine) } : null;
+  if (leg.market === "draw") return { odds: num(o.drawOdds?.moneyLine ?? o.moneyline?.draw?.close?.odds) };
+  if (leg.market === "spread") return k ? { line: num(o.pointSpread?.[k]?.close?.line), odds: num(o.pointSpread?.[k]?.close?.odds) } : null;
+  if (leg.market === "total") { const s = leg.side === "under" ? "under" : "over"; return { line: num(o.total?.[s]?.close?.line) ?? num(o.overUnder), odds: num(o.total?.[s]?.close?.odds) }; }
+  return null;
+}
+const legName = (l) => String(l.pick || l.teamName || l.matchup || "A leg").slice(0, 40);
+// at post time: can this parlay be ranked, and at what price? { price, legs, first, last } or { why }
+async function lockPrices(legs, now) {
+  const odd = legs.find((l) => l.kind !== "team" || !RANKED_MARKETS.has(l.market));
+  if (odd) return { why: odd.market === "prop" ? "Player props aren't ranked yet. Only game lines are." : "Only moneylines, spreads and totals are ranked so far." };
+  if (new Set(legs.map((l) => l.path + "/" + l.eventId)).size < legs.length) return { why: "Same-game parlays aren't ranked: sportsbooks price them differently." };
+  const games = await Promise.all(legs.map((l) => espnGame(l.path, l.eventId)));
+  const out = [];
+  for (let i = 0; i < legs.length; i++) {
+    const l = legs[i], g = games[i];
+    if (g.state !== "pre" || g.date <= now) return { why: `${legName(l)}: that game has already started.` };
+    const m = marketPrice(l, g);
+    if (!m || m.odds == null || Math.abs(m.odds) < 100) return { why: `${legName(l)}: there's no market price for that bet right now.` };
+    if (l.market === "spread" || l.market === "total") {
+      if (m.line == null) return { why: `${legName(l)}: there's no market line for that bet right now.` };
+      if (Number(l.line) !== m.line) return { why: `${legName(l)}: your line (${l.line}) isn't the market's (${m.line}). Ranked parlays use the market line.` };
+    }
+    out.push({ path: l.path, eventId: String(l.eventId), market: l.market, teamId: l.teamId != null ? String(l.teamId) : null, side: l.side || null, line: m.line ?? null, odds: m.odds, start: g.date });
+  }
+  return { price: toAm(out.reduce((d, x) => d * toDec(x.odds), 1)), legs: out, first: Math.min(...out.map((x) => x.start)), last: Math.max(...out.map((x) => x.start)) };
+}
+// one leg's payout multiplier once its game is over (1 for a push or a game that wasn't played), or null if not over yet
+function settleLeg(l, g, now) {
+  if (/POSTPONED|CANCELED|CANCELLED|ABANDONED|FORFEIT/.test(g.status)) return g.state === "pre" && now < l.start + 3 * 864e5 ? null : 1;
+  if (g.state === "pre" && now > l.start + 3 * 864e5) return 1;   // never played
+  if (g.state !== "post") return null;
+  const dec = toDec(l.odds), pick = (m) => (m > 0 ? dec : m < 0 ? 0 : 1);
+  const mine = g.teams.find((t) => t.id === l.teamId), opp = g.teams.find((t) => t.id !== l.teamId);
+  if (l.market === "total") { const sum = g.teams.reduce((s, t) => s + t.score, 0); return pick(l.side === "under" ? l.line - sum : sum - l.line); }
+  if (l.market === "draw") { const [a, b] = g.teams; return a && b && a.score === b.score ? dec : 0; }
+  if (!mine || !opp) return 1;
+  const d = mine.score - opp.score;
+  if (l.market === "ml") return d === 0 && l.path.startsWith("soccer/") ? 0 : pick(d);
+  if (l.market === "spread") return pick(d + l.line);
+  return 1;
+}
+// settle ranked parlays whose games should be over. ESPN calls are capped per run (Workers allow 50).
+async function settleSome(env, now = Date.now()) {
+  await ensureSchema(env.DB);
+  const { results } = await env.DB.prepare(`SELECT post_id, legs FROM ranks WHERE price IS NOT NULL AND result IS NULL AND last_start < ? AND (checked_at IS NULL OR checked_at < ?)
+    ORDER BY checked_at IS NOT NULL, checked_at LIMIT 25`).bind(now - 2 * 36e5, now - 10 * 6e4).all();
+  const cache = new Map(), done = [];
+  for (const r of results) {
+    const legs = JSON.parse(r.legs), need = legs.map((l) => l.path + "/" + l.eventId).filter((k) => !cache.has(k));
+    if (cache.size + need.length > 30) break;
+    for (const l of legs) { const k = l.path + "/" + l.eventId; if (!cache.has(k)) cache.set(k, espnGame(l.path, l.eventId).catch(() => null)); }
+    const games = await Promise.all(legs.map((l) => cache.get(l.path + "/" + l.eventId)));
+    const mults = legs.map((l, i) => (games[i] ? settleLeg(l, games[i], now) : null));
+    if (mults.includes(0)) done.push([r.post_id, 0]);   // one loss settles it
+    else if (mults.every((m) => m != null)) done.push([r.post_id, mults.reduce((a, b) => a * b, 1)]);
+    else done.push([r.post_id, null]);
+  }
+  if (!done.length) return 0;
+  await env.DB.batch(done.map(([id, mult]) => mult == null
+    ? env.DB.prepare("UPDATE ranks SET checked_at = ? WHERE post_id = ?").bind(now, id)
+    : env.DB.prepare("UPDATE ranks SET result = ?, mult = ?, week = ?, settled_at = ?, checked_at = ? WHERE post_id = ? AND result IS NULL")
+      .bind(mult === 0 ? "lost" : mult > 1.0001 ? "won" : "push", Math.round(mult * 1e6) / 1e6, weekOf(now), now, now, id)));
+  return done.filter(([, m]) => m != null).length;
+}
+
 function usernameProblem(n) {
   if (!/^[A-Za-z0-9_]{3,20}$/.test(n)) return "Use 3 to 20 letters, numbers or underscores.";
   if (RESERVED.has(n.toLowerCase())) return "That name is reserved.";
   return "";
 }
-const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data", "/feedback", "/feed", "/profile", ...SOCIAL_WRITES]);
+const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data", "/feedback", "/feed", "/profile", "/leaderboard", ...SOCIAL_WRITES]);
 
 export default {
-  async fetch(req, env) {
+  // Cron Trigger (Worker › Settings › Trigger events): settles ranked parlays
+  async scheduled(_event, env, ctx) { if (env.DB) ctx.waitUntil(settleSome(env).catch(() => {})); },
+  async fetch(req, env, ctx) {
     const url = new URL(req.url), origin = req.headers.get("Origin") || "", ours = SITES.test(origin);
     const acct = ACCOUNT_PATHS.has(url.pathname);
     const send = (body, status = 200, extra = {}) => new Response(JSON.stringify(body), { status, headers: {
@@ -431,6 +567,7 @@ export default {
       if (!env.DB) return send({ error: "Accounts aren't set up yet" }, 503);
       // only our own pages may use an account, so another site can't act for a signed-in visitor
       if (!ours) return send({ error: "Not allowed" }, 403);
+      if (url.pathname === "/leaderboard" && ctx?.waitUntil) ctx.waitUntil(settleSome(env).catch(() => {}));
       try { return await account(req, env, url, send); } catch (_) { return send({ error: "server" }, 500); }
     }
     if (req.method !== "GET") return send({ error: "GET only" }, 405);
