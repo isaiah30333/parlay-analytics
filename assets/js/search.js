@@ -53,7 +53,8 @@ window.PASearch = function (S) {
     const q = plain(text), key = q + limit;
     if (!q) return [];
     if (found[key]) return found[key];
-    const query = ALIAS[q] || q;
+    // ESPN's search needs a name's apostrophe ("D'Andre Swift" finds him, "dandre swift" doesn't)
+    const query = ALIAS[q] || (/['’]/.test(text) ? plain(String(text).replace(/[’‘]/g, "'").replace(/'/g, "QQ")).replace(/qq/g, "'") : q);
     const want = plain(query).split(" ");
     const run = (async () => {
       const d = await getJSON(`${SEARCH}?type=player,team&limit=${limit}&query=${encodeURIComponent(query)}`);

@@ -3706,7 +3706,7 @@
   socialLegs = soc.legs;
   const shr = window.PAShare({ esc, toast, fmtOdds, money, slipTitle, slipLabel, slipStatus, slipPrice, slipResult, post: soc.on ? (sl) => soc.post(sl) : null });
 
-  window.PASlipIn({
+  window.PASlipInApi = window.PASlipIn({
     $, esc, getJSON, urls, teamOf, awayHome, propOf, FAMILIES, fmtOdds, fmtWhen, parseOddsInput, ymdLocal, uid, toast, nav, slipTitle, legPic, ...ext._, form: cash.form, fld: cash.fld, bookSel: cash.bookSel,
     addSlip: (sl) => { addOther(sl); },
   });

@@ -15,13 +15,13 @@ window.PASlipIn = function (S) {
     [/\b(pts|points) ?(\+|and|&|,) ?(reb|rebs|rebounds) ?(\+|and|&|,|, and) ?(ast|asts|assists)\b|\bpra\b/i, { basketball: "PRA" }], [/\b(pts|points) ?(\+|and|&) ?(reb|rebs|rebounds)\b/i, { basketball: "PR" }], [/\b(pts|points) ?(\+|and|&) ?(ast|asts|assists)\b/i, { basketball: "PA" }],
     [/\b(reb|rebs|rebounds) ?(\+|and|&) ?(ast|asts|assists)\b/i, { basketball: "RA" }], [/\b(steals|stl) ?(\+|and|&) ?(blocks|blk)\b/i, { basketball: "SB" }], [/\bhits ?(\+|and|&) ?runs ?(\+|and|&) ?rbis?\b/i, { baseball: "HRR" }],
     [/\brush(ing)? ?(\+|and|&) ?rec(eiving)? ?(yards|yds)\b/i, { football: "RRY" }], [/\bpass(ing)? ?(\+|and|&) ?rush(ing)? ?(yards|yds)\b/i, { football: "PRY" }], [/\blongest rec(eption)?\b/i, { football: "LREC" }], [/\blongest rush\b/i, { football: "LRUSH" }], [/\b(rush(ing)? )?attempts\b|\bcarries\b/i, { football: "CAR" }],
-    [/\bany ?time (td|touchdown)( scorer)?\b|\bto score a touchdown\b/i, { football: "ATD" }], [/\bany ?time goal ?(scorer)?\b|\bto score a goal\b/i, { hockey: "AGS", soccer: "AGS" }], [/\bto hit a home run\b/i, { baseball: "AHR" }],
+    [/\bany ?time (td|touchdown)( scorer)?\b|\bto score (a |an )?(td|touchdown)\b/i, { football: "ATD" }], [/\bany ?time goal ?(scorer)?\b|\bto score a goal\b/i, { hockey: "AGS", soccer: "AGS" }], [/\bto hit a home run\b/i, { baseball: "AHR" }],
     [/\bmade threes\b|\b3[- ]?(point|pt)[a-z]* (fg|field goals?)( made)?\b/i, { basketball: "3PM" }], [/\brebs?\b/i, { basketball: "REB" }], [/\basts?\b/i, { basketball: "AST", hockey: "A" }],
   ];
   const WORDS = /\b(money ?line|ml|spread( betting)?|handicap|puck line|run line|alternate|alt|total|match|game|winner|to|win|record|score|scorer|player|over|under|more|less|higher|lower|parlay|sgpx?|same|leg|legs|picks?|open|settled|pending|active|live|final|won|lost|placed|bet|bets|slip|receipt|wager|stake|risk|payout|pays|potential|total odds|odds|cash|out|share|id|boost|boosted|profit|today|tomorrow|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|am|pm|et|est|ct|mt|pt|st|nd|rd|th|incl|including|overtime|draftkings|fanduel|betmgm|caesars|fanatics|prizepicks|underdog|bet365|sportsbook|my|new|nba|nfl|nhl|mlb|wnba|ncaaf|ncaab|gp|and|the|of|in|a|returned|return|yards|yds)\b/gi;
 
   function readLine(raw) {
-    let t = raw.replace(/[−–—]/g, "-").replace(/[•·|]/g, " ").replace(/\s+/g, " ").trim();
+    let t = raw.replace(/[−–—]/g, "-").replace(/[•·|]/g, " ").replace(/\b(early (payout|win)|odds boost|profit boost|reuse selections|cash ?out( available)?)\b/gi, " ").replace(/\s+/g, " ").trim();
     if (!/[a-z0-9]/i.test(t)) return null;
     const r = { raw: t };
     if (/^[A-Z]{2,4}\s*[-,/ ]\s*(?:#?\d{1,2}\s*[-,/ ]?\s*)?(?:[A-Z]{1,2}|[A-Z]{1,2}\/[A-Z]{1,2})$/.test(t)) return null;   // "SA - C": a player's team and position
@@ -51,7 +51,15 @@ window.PASlipIn = function (S) {
     const lines = t.split(/\n/).map((x) => x.trim());
     const head = lines.find((l) => /\b(parlay|sgpx?|picks|legs|selections|total odds)\b/i.test(l) && /[+-]\d{3,6}/.test(l)), i = lines.findIndex((l) => /\b(parlay|sgpx?|\d+ (legs|picks|selections))\b/i.test(l));
     const o = head || (i >= 0 && /^[+-]\d{3,6}$/.test(lines[i + 1] || "") ? lines[i + 1] : "");
-    return { stake: n(t.match(/\b(?:total )?(?:wager|stake|risk|bet amount|entry|bet)\b\s*:?\s*\$\s?([\d,]+(?:\.\d\d)?)/i) || t.match(/\$\s?([\d,]+(?:\.\d\d)?)\s*(?:\n\s*)?(?:total )?(?:wager|stake|entry|to win|to pay)/i)), odds: o ? Number(o.match(/[+-]\d{3,6}/)[0]) : null, book: (BOOKS.find(([re]) => re.test(t)) || [])[1] || "" };
+    // bet365 puts the labels side by side: "Wager  To Return" over "$10.00  $481.95"
+    const two = t.match(/\b(?:wager|stake|risk|bet amount)\s+(?:to (?:return|pay)|potential (?:payout|return)|payout)\s*\n?\s*\$\s?([\d,]+(?:\.\d\d)?)\s+\$\s?([\d,]+(?:\.\d\d)?)/i);
+    const ret = two ? n([0, two[2]]) : n(t.match(/\b(?:to return|to pay|potential (?:payout|return)|total payout)\b\s*:?\s*\$\s?([\d,]+(?:\.\d\d)?)/i));
+    const stake = two ? n([0, two[1]]) : n(t.match(/\b(?:total )?(?:wager|stake|risk|bet amount|entry|bet)\b\s*:?\s*\$\s?([\d,]+(?:\.\d\d)?)/i) || t.match(/\$\s?([\d,]+(?:\.\d\d)?)\s*(?:\n\s*)?(?:total )?(?:wager|stake|entry|to win|to pay)/i));
+    let odds = o ? Number(o.match(/[+-]\d{3,6}/)[0]) : null;
+    // several Same Game Parlay boxes, each with its own price: the whole slip's price is what it returns
+    const boxes = lines.filter((l) => /\b(parlay|sgpx?)\b/i.test(l) && /[+-]\d{3,6}/.test(l)).length;
+    if ((boxes > 1 || odds == null) && stake > 0 && ret > stake) { const d = ret / stake; odds = d >= 2 ? Math.round((d - 1) * 100) : Math.round(-100 / (d - 1)); }
+    return { stake, odds, book: (BOOKS.find(([re]) => re.test(t)) || [])[1] || "" };
   }
 
   // ------------------------------------------------------------ the game this team is playing: on now, next, or just finished
@@ -85,6 +93,8 @@ window.PASlipIn = function (S) {
     rows.forEach((r) => {
       if (r.game) { game = r.game; if (cur && !cur.game) cur.game = game; return; }
       if (r.partial) { if (cur && !full(cur) && !cur.partial) { cur.partial = true; cur.raw += " " + r.raw; } else { flush(); cur = { raw: r.raw, partial: true }; } return; }
+      const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+      if (cur && !r.name && !r.lost && r.side == null && r.line == null && r.hcap == null && r.odds == null && ((r.stat && same(r.stat, cur.stat)) || (r.mkt && !r.stat && r.mkt === cur.mkt))) return;
       const bits = ["side", "line", "hcap", "stat", "mkt"], clash = cur && ((r.name && (cur.name || cur.partial) && r.name !== cur.name) || (r.side && cur.side) || (r.line != null && cur.line != null) || (r.stat && cur.stat && full(cur)) || (r.hcap != null && cur.hcap != null) || (r.lost && (cur.lost || cur.name)) || (r.name && cur.lost)
         || (full(cur) && (r.side || r.line != null || r.hcap != null || r.stat || (r.mkt === "ml" && cur.mkt !== "ml"))) || (cur.side && r.hcap != null) || (cur.hcap != null && r.side));
       if (clash) flush();
