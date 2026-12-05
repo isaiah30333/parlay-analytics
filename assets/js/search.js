@@ -874,22 +874,27 @@ window.PASearch = function (S) {
   // ------------------------------------------------------------ home
   const HOME_GAMES = ["nfl", "nba", "nhl", "mlb", "ncaaf", "ncaab", "wnba"];
   const HOME_NEWS = ["nfl", "nba", "nhl", "mlb", "ncaaf", "soccer", "ufc"];
+  const HOME_MAX = 20;
+  // the same day's slate the sport's own Games tab shows: today's date, and every college game, not just the featured ones
+  const dayURL = (sp) => `${API}${sp.path}/scoreboard?dates=${S.ymdLocal().replaceAll("-", "")}${sp.groups ? `&groups=${sp.groups}&limit=400` : ""}`;
   function renderHome() {
     const el = $("#homeView"), today = S.ymdLocal();
     const strips = HOME_GAMES.map((k) => {
-      const sp = window.sportByKey(k), c = loadQ(`${API}${sp.path}/scoreboard`);
+      const sp = window.sportByKey(k), c = loadQ(dayURL(sp));
       if (!c.data) return c.err ? "" : null;
-      const ev = (c.data.events || []).filter((e) => { const t = new Date(e.date); return e.status.type.state === "in" || S.ymdLocal(t) === today; })
-        .sort((x, y) => ({ in: 0, pre: 1, post: 2 }[x.status.type.state] - { in: 0, pre: 1, post: 2 }[y.status.type.state]) || new Date(x.date) - new Date(y.date)).slice(0, 12);
-      if (!ev.length) return "";
-      return `<section class="hm-lg"><a class="hm-lgh" href="#${k}"><img src="${esc(sp.logo)}" alt="">${esc(sp.label)}</a><div class="hm-row">${ev.map((e) => {
+      const all = (c.data.events || []).filter((e) => { const t = new Date(e.date); return e.status.type.state === "in" || S.ymdLocal(t) === today; })
+        .sort((x, y) => ({ in: 0, pre: 1, post: 2 }[x.status.type.state] - { in: 0, pre: 1, post: 2 }[y.status.type.state]) || new Date(x.date) - new Date(y.date));
+      if (!all.length) return "";
+      const ev = all.slice(0, HOME_MAX), more = all.length - ev.length;
+      const n = `${all.length} ${all.length === 1 ? "game" : "games"}`;
+      return `<section class="hm-lg"><a class="hm-lgh" href="#${k}"><img src="${esc(sp.logo)}" alt="">${esc(sp.label)}<span class="hm-n">${n} ›</span></a><div class="hm-row">${ev.map((e) => {
         const st = e.status.type, ts = S.awayHome(e.competitions[0].competitors.map(S.teamOf));
         return `<a class="gcard card" href="${gameHref(k, 0, e.id)}"><span class="gcard-top ${st.state === "in" ? "txt-live" : ""}">${esc(st.state === "pre" ? fmtWhen(e.date) : st.shortDetail)}</span>${ts.map((t) => `<span class="gcard-t ${st.state === "post" && !t.winner ? "dim" : ""}"><img src="${esc(t.logo)}" alt=""><b>${esc(t.abbr)}</b>${st.state === "pre" ? `<small class="mono">${esc(t.record)}</small>` : `<em class="mono">${t.score}</em>`}</span>`).join("")}</a>`;
-      }).join("")}</div></section>`;
+      }).join("")}${all.length > 2 ? `<a class="gcard card hm-all" href="#${k}"><b>${more ? `+${more} more` : "All games"}</b><span>See the full ${esc(sp.label)} slate ›</span></a>` : ""}</div></section>`;
     });
     // spots worth a look today, from the same scoreboards
     const spots = ["nba", "nfl", "nhl", "wnba"].flatMap((k) => {
-      const sp = window.sportByKey(k), c = loadQ(`${API}${sp.path}/scoreboard`);
+      const sp = window.sportByKey(k), c = loadQ(dayURL(sp));
       return (c.data?.events || []).filter((e) => e.status.type.state === "pre" && S.ymdLocal(new Date(e.date)) === today).flatMap((e) => {
         const teams = S.awayHome(e.competitions[0].competitors.map(S.teamOf)), ev = { id: String(e.id), date: e.date, teams };
         return E.flags(sp.path, ev, S.parseOdds(e.competitions[0].odds?.[0], teams, FAMILIES[sp.family])).filter((f) => f.team || !/^Both/.test(f.t)).map((f) => ({ f, ev, k }));
@@ -911,7 +916,7 @@ window.PASearch = function (S) {
   }
   setInterval(() => {   // keep today's scores moving while the home page is open
     if (S.view() !== "home" || document.hidden) return;
-    HOME_GAMES.forEach((k) => { const u = `${API}${window.sportByKey(k).path}/scoreboard`, c = S.cache[u]; if (c?.data?.events?.some((e) => e.status.type.state === "in")) getJSON(u).then((d) => { c.data = d; redraw(); }, () => {}); });
+    HOME_GAMES.forEach((k) => { const u = dayURL(window.sportByKey(k)), c = S.cache[u]; if (c?.data?.events?.some((e) => e.status.type.state === "in")) getJSON(u).then((d) => { c.data = d; redraw(); }, () => {}); });
   }, 30000);
 
   // ------------------------------------------------------------ the search box: suggestions as you type

@@ -834,7 +834,18 @@ main.page { position: relative; z-index: 0; }
 .hm-lgh { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 600; }
 .hm-lgh img { width: 24px; height: 24px; object-fit: contain; padding: 2px; border-radius: 50%; background: #fff; }
 .hm-row { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 6px; }
-.hm-row .gcard { flex: 0 0 176px; }
+.hm-row .gcard { flex: 0 0 176px; scroll-snap-align: start; }
+.hm-row { scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+.hm-n { margin-left: 4px; font-size: .78rem; font-weight: 500; color: var(--text-muted); }
+.hm-lgh:hover .hm-n { color: var(--accent); }
+.hm-all { align-content: center; justify-items: start; color: var(--text); text-decoration: none; }
+.hm-all b { font-size: 1rem; }
+.hm-all span { font-size: .8rem; color: var(--accent); }
+@media (max-width: 560px) {
+  .hm-lg { flex: 0 0 100%; }
+  .hm-row { margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); }
+  .hm-row .gcard { flex-basis: 152px; }
+}
 .gcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .gcard { display: grid; gap: 7px; padding: 12px 14px; }
 .gcard-top { font-size: .78rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
