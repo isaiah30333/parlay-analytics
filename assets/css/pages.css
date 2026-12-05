@@ -1394,3 +1394,4 @@ span.ph-new { display: flex; gap: 8px; }
 .sh-ico svg { width: 24px; height: 24px; }
 .sh-img { background: #fff; }
 .sh-img img { width: 100%; height: 100%; object-fit: cover; }
+.mn-bet.is-new { background: var(--accent-soft); box-shadow: -12px 0 0 var(--accent-soft), 12px 0 0 var(--accent-soft); border-radius: 6px; transition: background 1s, box-shadow 1s; }

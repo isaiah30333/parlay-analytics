@@ -183,7 +183,7 @@ window.PAMoney = function (S) {
   function betRows() {
     const q = ui.q.trim().toLowerCase(), list = all().filter((b) => (!ui.book || b.book === ui.book) && (!q || `${b.desc} ${b.sport} ${b.type} ${b.book}`.toLowerCase().includes(q)));
     if (!list.length) return `<p class="muted pad center">No bets match.</p>`;
-    return `<div class="card mn-list">${list.slice(0, ui.n).map((b) => { const x = pl(b), r = returned(b), pay = b.result === "open" ? toPay(b) : r; return `<div class="mn-bet">${mark(b.book)}<span class="mn-what"><b>${esc(b.desc)}</b><span>${esc([when(b), b.book, b.sport, b.type].filter(Boolean).join(" · "))}</span></span>
+    return `<div class="card mn-list">${list.slice(0, ui.n).map((b) => { const x = pl(b), r = returned(b), pay = b.result === "open" ? toPay(b) : r; return `<div class="mn-bet${ui.flash === b.id ? " is-new" : ""}" data-bet="${esc(b.id)}">${mark(b.book)}<span class="mn-what"><b>${esc(b.desc)}</b><span>${esc([when(b), b.book, b.sport, b.type].filter(Boolean).join(" · "))}</span></span>
       <span class="mn-amt"><b class="mono ${x == null ? "" : cls(x)}">${x == null ? (b.result === "open" ? "Open" : "No payout") : net(x)}</b><span class="mono">${usd(b.stake)}${b.free ? " free" : ""}${b.odds != null ? ` at ${fmtOdds(b.odds)}` : ""}</span>
         ${pay != null && (b.result === "open" || pay > 0) ? `<span class="mono">${b.result === "open" ? "pays" : "paid"} ${usd(pay)}</span>` : ""}${b.result !== "open" && b.result !== "won" && b.result !== "lost" ? `<span class="muted">${RES[b.result]}</span>` : ""}</span>
       ${b.slip ? `<button type="button" class="link-btn" data-tk-place="${esc(b.slip.id)}">Edit</button>` : `<button type="button" class="link-btn" data-mn-edit="${esc(b.id)}">Edit</button>`}</div>${b.slip ? legsHTML(b.slip) : ""}`; }).join("")}</div>${list.length > ui.n ? `<button type="button" class="btn btn-ghost btn-sm more-btn" data-mn="more">Show more</button>` : ""}`;
@@ -296,7 +296,14 @@ window.PAMoney = function (S) {
       const cash = v.end === "cashout" ? amt(v.cash) : null;
       if (v.end === "cashout" && !(cash >= 0)) return "Enter how much the cash out paid.";
       sl.stake = cents(stake); sl.placed = { book: v.book, at: v.at, ...(isTime(v.tm) ? { tm: v.tm } : {}), odds: odds !== c?.am ? odds : null, free: !!v.free, ...(v.end ? { end: v.end } : {}), ...(cash != null ? { cash: cents(cash) } : {}) };
-      store.set("pa-book", v.book); S.changed(); toast(p ? "Updated" : "Logged in Money");
+      store.set("pa-book", v.book); S.changed();
+      if (p) { toast("Updated"); return; }
+      // a newly placed parlay goes straight to Money: open your bets with it highlighted
+      Object.assign(ui, { flash: "s:" + sl.id, q: "", book: "" });
+      if (S.view() === "money" && ui.tab === "bets") render(); else nav("#money/bets");
+      setTimeout(() => document.querySelector(`.mn-bet[data-bet="s:${CSS.escape(sl.id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
+      setTimeout(() => { ui.flash = ""; document.querySelector(".mn-bet.is-new")?.classList.remove("is-new"); }, 6000);
+      toast(`Logged in Money: ${usd(sl.stake)} at ${v.book}`);
     }, p ? "Save" : "I placed it", (f) => {
       // each sportsbook's link for each leg, when our odds server has them
       Promise.all(sl.legs.map((l) => S.legLinks(l).catch(() => []))).then((all) => {
