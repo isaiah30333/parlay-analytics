@@ -282,17 +282,20 @@ window.PAMoney = function (S) {
     const exact = sl.legs.map(S.dkLink).filter((k) => k?.exact), ids = exact.map((k) => new URL(k.url).searchParams.get("outcomes")).filter(Boolean);
     const all = exact.length > 1 && ids.length === exact.length ? `${exact[0].url.split("?")[0]}?outcomes=${ids.join("+")}` : "";
     const text = `${sl.legs.map((l) => `${S.slipTitle(l)} (${l.matchup || l.sportLabel}${l.odds != null ? `, ${fmtOdds(l.odds)}` : ""})`).join("\n")}`;
-    form(p ? "Placed bet" : "Place this parlay", `<div class="wide mn-step"><b>1. Open it at your sportsbook</b>
+    const check = S.placeCheck ? `<div class="wide mn-step pc" data-pc><b>${p ? "How each leg looks now" : "1. How each leg looks right now"}</b><div data-pc-body>${S.placeCheck(sl)}</div></div>` : "";
+    const det = (on) => `${fld("Sportsbook", bookSel(p?.book || lastBook()))}${fld("Date placed", inp("at", p?.at || ymdLocal(), "", `type="date" max="${ymdLocal()}"`))}${fld("Time placed (optional)", inp("tm", p ? p.tm : nowTime(), "", 'type="time"'))}${fld("Amount bet", inp("stake", sl.stake, "10", 'inputmode="decimal"'))}${fld("Odds you got", inp("odds", fmtOdds(p?.odds ?? c?.am), "+250"))}`;
+    form(p ? "Placed bet" : "Place this parlay", `${check}<div class="wide mn-step"><b>${p ? "At your sportsbook" : "2. Place it at your sportsbook"}</b>
         <ul class="mn-legs">${sl.legs.map((l) => { const k = S.dkLink(l); return `<li><span>${esc(S.slipTitle(l))}</span>${k ? `<a class="link-btn" href="${esc(k.url)}" target="_blank" rel="noopener">${k.exact ? "DraftKings" : "Game on DraftKings"} ↗</a>` : ""}</li>`; }).join("")}</ul>
         <div class="mn-bkbtns">${all ? `<a class="btn btn-ghost btn-sm" href="${esc(all)}" target="_blank" rel="noopener">Try all ${exact.length} on DraftKings ↗</a>` : ""}<button type="button" class="link-btn" data-mn-copy>Copy the legs</button>${(data.apps.length ? BOOKS.filter(([n]) => data.apps.includes(n)) : BOOKS.slice(1, 5)).map(([n, u]) => `<a class="link-btn" href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join("")}</div></div>
-      <div class="wide mn-step"><b>2. Log it once it's placed</b></div>
-      ${fld("Sportsbook", bookSel(p?.book || lastBook()))}${fld("Date placed", inp("at", p?.at || ymdLocal(), "", `type="date" max="${ymdLocal()}"`))}${fld("Time placed (optional)", inp("tm", p ? p.tm : nowTime(), "", 'type="time"'))}${fld("Amount bet", inp("stake", sl.stake, "10", 'inputmode="decimal"'))}${fld("Odds you got", inp("odds", fmtOdds(p?.odds ?? c?.am), "+250"))}
+      ${p ? det() : `<div class="wide mn-step"><b>3. Placed it? Tap I placed it</b><p class="muted small mn-help">We log ${esc(usd(sl.stake))} at ${esc(fmtOdds(c?.am))} with ${esc(lastBook())}, today. Different? Change it below.</p>
+        <details class="mn-det" data-mn-det><summary>Change details</summary><div class="mn-fields">${det()}<label class="mn-check wide"><input type="checkbox" name="free"> Free or bonus bet</label></div></details></div>`}
       ${p ? `${fld("How it ended", `<select class="input" name="end"><option value="">Graded from the games</option><option value="cashout" ${p.end === "cashout" ? "selected" : ""}>I cashed out</option><option value="void" ${p.end === "void" ? "selected" : ""}>The sportsbook voided it</option></select>`)}${fld("Cash out amount", inp("cash", p.cash, "25.00", 'inputmode="decimal"'))}` : ""}
-      <label class="mn-check wide"><input type="checkbox" name="free" ${p?.free ? "checked" : ""}> Free or bonus bet</label>${p ? `<button type="button" class="link-btn danger-link wide" data-mn-unplace="${esc(sl.id)}">I didn't place this</button>` : ""}`, (v) => {
+      ${p ? `<label class="mn-check wide"><input type="checkbox" name="free" ${p?.free ? "checked" : ""}> Free or bonus bet</label>` : ""}${p ? `<button type="button" class="link-btn danger-link wide" data-mn-unplace="${esc(sl.id)}">I didn't place this</button>` : ""}`, (v) => {
       const stake = amt(v.stake), odds = v.odds.trim() ? parseOddsInput(v.odds) : null;
-      if (!(stake > 0)) return "Enter the amount you bet.";
-      if (!isDay(v.at)) return "Pick the date you placed it.";
-      if (odds == null) return "Enter the odds you got, like +250.";
+      const det = (m) => { const d = dlg.querySelector("[data-mn-det]"); if (d) d.open = true; return m; };
+      if (!(stake > 0)) return det("Enter the amount you bet.");
+      if (!isDay(v.at)) return det("Pick the date you placed it.");
+      if (odds == null) return det("Enter the odds you got, like +250.");
       const cash = v.end === "cashout" ? amt(v.cash) : null;
       if (v.end === "cashout" && !(cash >= 0)) return "Enter how much the cash out paid.";
       sl.stake = cents(stake); sl.placed = { book: v.book, at: v.at, ...(isTime(v.tm) ? { tm: v.tm } : {}), odds: odds !== c?.am ? odds : null, free: !!v.free, ...(v.end ? { end: v.end } : {}), ...(cash != null ? { cash: cents(cash) } : {}) };
@@ -305,6 +308,15 @@ window.PAMoney = function (S) {
       setTimeout(() => { ui.flash = ""; document.querySelector(".mn-bet.is-new")?.classList.remove("is-new"); }, 6000);
       toast(`Logged in Money: ${usd(sl.stake)} at ${v.book}`);
     }, p ? "Save" : "I placed it", (f) => {
+      if (S.placeCheck) {
+        const body = f.querySelector("[data-pc-body]"), t0 = Date.now();
+        S.freshen?.();
+        const tick = setInterval(() => {
+          if (!f.isConnected || !dlg.open || Date.now() - t0 > 45000) return clearInterval(tick);
+          const h = S.placeCheck(sl);
+          if (h !== body.innerHTML) body.innerHTML = h;
+        }, 1200);
+      }
       // each sportsbook's link for each leg, when our odds server has them
       Promise.all(sl.legs.map((l) => S.legLinks(l).catch(() => []))).then((all) => {
         if (!f.isConnected) return;

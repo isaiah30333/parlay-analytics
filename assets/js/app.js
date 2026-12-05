@@ -1578,6 +1578,40 @@
     return `<div class="tk-check"><div class="tk-check-row"><span class="tk-check-k">Data check</span>${counts}</div>${weakTxt}${fairTxt}</div>`;
   }
 
+  // ================================================================ BEFORE YOU PLACE IT
+  // Each leg's chance and the few numbers that matter most for it, from the newest data we have.
+  // The chance is the market's, with the book's cut taken out; without a market, it's what your odds imply.
+  const WEIGHT = { "Our number": 6, "Recent scoring": 5, Injuries: 5, "Line move": 4, Form: 4, "Rest and travel": 1 };
+  function legChance(leg, c) {
+    if (c?.fair != null) return { p: c.fair, src: "market" };
+    if (leg.odds != null) return { p: 1 / toDec(leg.odds), src: "odds" };
+    return null;
+  }
+  function placeCheckHTML(sl) {
+    let all = 1, est = false, known = 0;
+    const lis = sl.legs.map((l) => {
+      const g = games[gameKey(l)], c = legCase(l), ch = l.final ? null : legChance(l, c);
+      if (ch) { all *= ch.p; known++; if (ch.src !== "market") est = true; }
+      const started = l.final ? l.final.label : g && !g.error && g.state !== "pre" ? (g.state === "in" ? "In progress" : "Final") : "";
+      const top = (c?.items || []).map((x, i) => ({ ...x, w: (x.v ? 10 : 0) + (WEIGHT[x.k] ?? 3) - i / 100 })).sort((a, b) => b.w - a.w).slice(0, 3);
+      const tiles = (c?.tiles || []).filter(([k]) => k !== "Win chance").slice(0, 3);   // the chance is already the big number
+      return `<li class="pc-leg ${c?.tone ? `is-${c.tone}` : ""}">
+        <div class="pc-top"><span class="pc-pic" aria-hidden="true">${legPic(l)}</span>
+          <span class="pc-main"><b>${esc(slipTitle(l))}</b><small>${esc(l.matchup || l.sportLabel || "")}${l.odds != null ? ` · ${fmtOdds(l.odds)}` : ""}</small>
+            ${started ? `<span class="tk-case">${esc(started)}</span>` : c ? caseLine(c) : `<span class="tk-case">No stats check for this kind of bet yet</span>`}</span>
+          ${ch ? `<span class="pc-ch" title="${ch.src === "market" ? "The market's chance, with the sportsbook's cut taken out" : "What the odds imply (includes the sportsbook's cut)"}"><b class="mono">${pctc(ch.p)}</b><small>${ch.src === "market" ? "chance" : "implied"}</small></span>` : ""}</div>
+        ${tiles.length ? `<div class="lc-tiles">${tiles.map(([k, v, sub]) => `<div><span>${esc(k)}</span><b class="mono">${esc(v)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div>`).join("")}</div>` : ""}
+        ${top.length ? `<ul class="why-list lc-why">${top.map((x) => `<li class="${x.v > 0 ? "up" : x.v < 0 ? "down" : ""}"><i aria-hidden="true">${x.v > 0 ? "▲" : x.v < 0 ? "▼" : "–"}</i><span><b>${esc(x.k)}</b>${esc(x.t)}</span></li>`).join("")}</ul>` : ""}
+      </li>`;
+    });
+    const c = slipPrice(sl), open = sl.legs.filter((l) => !l.final).length;
+    const head = known && known === open && open > 1 ? `<p class="pc-all"><span>Chance all ${open} hit${est ? " (some from the odds alone)" : ""}</span><b class="mono">${pctc(all)}</b>${c ? `<small>${money(sl.stake)} pays ${money(sl.stake * c.dec)}</small>` : ""}</p>` : "";
+    // the whole parlay's data check, without the Drop it button (this window is about placing it as it is)
+    const sum = slipCaseHTML(sl).replace(/<button[^>]*data-remove[^>]*>[^<]*<\/button>/g, "");
+    return `${head}${sum}<ol class="pc-legs">${lis.join("")}</ol><p class="muted small pc-note">Stats from ESPN, prices from DraftKings, refreshed as this window opens. Most important numbers first.</p>`;
+  }
+  const placeWaiting = (sl) => sl.legs.some((l) => legCase(l)?.tone === "wait");
+
   function legRowHTML(sl, leg, res) {
     const g = games[gameKey(leg)];
     const open = !!ui.open[leg.id];
@@ -3637,6 +3671,7 @@
     fanduelAll: prices.fanduelAll, draftkingsAll: prices.draftkingsAll,
     legLinks: (leg) => { const g = games[gameKey(leg)]; return g?.teams && g.state === "pre" ? prices.legLinks(leg, { date: g.date, teams: g.teams }, sportOf(leg).family) : Promise.resolve([]); },
     slips: () => state.slips, view: () => view, changed: () => { save(); renderAll(); },
+    placeCheck: placeCheckHTML, placeWaiting, freshen: () => refresh(),
   });
 
   const fb = window.PAFeedback({ $, esc, toast });
