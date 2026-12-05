@@ -23,7 +23,7 @@ window.SITE = {
     radius: "12px",
     defaultMode: "system"
   },
-  heroImage: "assets/img/athletes.jpg",
+  heroImage: "assets/img/stadium-plain.jpg",
   heroCredit: null,   // the site's own artwork
 
   fonts: { heading: "Inter Tight", body: "Inter", mono: "JetBrains Mono" },
