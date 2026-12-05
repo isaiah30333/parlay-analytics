@@ -836,6 +836,34 @@ main.page { position: relative; z-index: 0; }
 .lv-item.is-new .lv-a { animation: lv-glow 2.4s ease-out; }
 @keyframes lv-in { from { opacity: 0; transform: translateY(-6px); } }
 @keyframes lv-glow { from { background: color-mix(in srgb, var(--accent) 14%, transparent); } }
+/* locked until you have an account: blurred placeholder shapes (never real posts) under a sign-up button */
+.lk { position: relative; overflow: hidden; }
+.lk-fake { padding: 4px 14px; filter: blur(4px); opacity: .5; pointer-events: none; user-select: none; }
+.lk-row { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0; }
+.lk-row > span { flex: 1; min-width: 0; }
+.lk-row i { display: block; height: 9px; margin: 5px 0 9px; border-radius: 5px; background: var(--text-faint); }
+.lk-row i.lk-av { flex: none; width: 30px; height: 30px; margin: 0; border-radius: 50%; background: var(--accent); opacity: .7; }
+.lk-row i.lk-box { width: 100%; height: 54px; margin-top: 12px; border-radius: 10px; opacity: .45; }
+.lk-card { padding: 16px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 14px; }
+.lk-brow { align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.lk-brow i { margin: 0; }
+.lk-brow i.lk-num { flex: none; width: 18px; }
+.lk-brow i.lk-end { flex: none; width: 54px; margin-left: auto; background: var(--up); }
+.lk-cta { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 18px; text-align: center;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--surface) 94%, transparent) 35%, color-mix(in srgb, var(--surface) 40%, transparent) 80%); }
+.lk-cta > * { flex: none; }
+.lk-cta svg { width: 26px; height: 26px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
+.lk-cta b { font-size: 1.02rem; }
+.lk-cta p { max-width: 34ch; margin: 0 0 6px; font-size: .86rem; color: var(--text-muted); }
+.lk-social { min-height: 460px; }
+.lk-board { min-height: 380px; }
+.hm-live.is-locked .lv-scroll { display: flex; overflow: hidden; }
+.lk-rail { flex: 1; min-height: 300px; }
+.lk-rail .lk-cta { justify-content: flex-start; padding-top: 64px; }
+.lk-chat { height: 100%; min-height: 240px; }
+.lv-msgs:has(.lk) { overflow: hidden; padding: 0; }
+.hm-live.is-locked .lv-post { display: none; }
+@media (max-width: 1000px) { .lk-rail { min-height: 260px; } .lk-rail .lk-cta { justify-content: center; padding-top: 18px; } .lk-rail .lk-fake { display: flex; gap: 16px; } .lk-rail .lk-row { flex: 0 0 240px; } .hm-live.is-locked .lv-scroll { overflow: hidden; } }
 .so-post.so-flash { animation: so-flash 2.2s ease-out; }
 @keyframes so-flash { 0%, 30% { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .lv-item.is-new, .lv-item.is-new .lv-a, .so-post.so-flash { animation: none; } }

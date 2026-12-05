@@ -27,7 +27,11 @@
   // { user, at: {key: when the account copy last changed}, dirty: {key: when this browser changed it} }
   let meta = (() => { try { return JSON.parse(ls.getItem(META)) || {}; } catch (_) { return {}; } })();
   meta.at ||= {}; meta.dirty ||= {};
-  const saveMeta = () => { try { rawSet.call(ls, META, JSON.stringify(meta)); } catch (_) {} };
+  // signing in or out, picking a username or agreeing to the Terms tells the page ("pa-account"), so Social and chat unlock without a reload
+  const who = () => JSON.stringify([meta.user?.username, !!meta.user?.ready, meta.user?.terms]);
+  let lastWho = who();
+  const saveMeta = () => { try { rawSet.call(ls, META, JSON.stringify(meta)); } catch (_) {}
+    if (who() !== lastWho) { lastWho = who(); setTimeout(() => dispatchEvent(new Event("pa-account")), 0); } };
   const user = () => (meta.user?.ready ? meta.user : null);
 
   function api(path, opts = {}) {
@@ -329,6 +333,7 @@
     if (e.key !== META) return;
     try { meta = JSON.parse(e.newValue) || { at: {}, dirty: {} }; } catch (_) { meta = { at: {}, dirty: {} }; }
     meta.at ||= {}; meta.dirty ||= {}; drawButton();
+    if (who() !== lastWho) { lastWho = who(); dispatchEvent(new Event("pa-account")); }
   });
 
   function toast(msg) {
@@ -347,5 +352,28 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 
-  window.PAAccount = { on: true, user, signIn, push };
+  // ------------------------------------------------------------ locked until you have an account
+  // Social, the home page's live panel, the leaderboard and game chat. The server refuses them too;
+  // this is what shows instead: blurred placeholder shapes (never real posts) and a sign-up button.
+  const unlocked = () => !!(user() && user().terms !== false);
+  const LOCK = {
+    social: ["See what bettors are posting", "Create a free account to read the feed, follow friends, tail parlays and see who's beating the house."],
+    rail: ["See what bettors are posting", "Create a free account to see parlays and picks as they're posted."],
+    board: ["See who's beating the house", "Create a free account to see this week's leaderboard."],
+    chat: ["Join the game chat", "Create a free account to read and send messages with everyone watching this game."],
+  };
+  function lockHTML(kind) {
+    const u = meta.user, [h, p] = LOCK[kind] || LOCK.social;
+    const label = !u ? "Create a free account" : !u.ready ? "Pick a username" : "Agree to the Terms";
+    const n = { board: 7, chat: 5, rail: 5, social: 3 }[kind] || 3, w = (i, a, b) => a + ((i * 17) % b);
+    const fake = Array.from({ length: n }, (_, i) => kind === "board"
+      ? `<div class="lk-row lk-brow"><i class="lk-num"></i><i class="lk-av"></i><i style="width:${w(i, 30, 30)}%"></i><i class="lk-end"></i></div>`
+      : `<div class="lk-row${kind === "social" ? " lk-card" : ""}"><i class="lk-av"></i><span><i style="width:${w(i, 25, 20)}%"></i><i style="width:${w(i, 65, 30)}%"></i>${kind === "chat" ? "" : `<i style="width:${w(i, 40, 45)}%"></i>`}${kind === "social" ? `<i class="lk-box"></i>` : ""}</span></div>`).join("");
+    return `<div class="lk lk-${kind}"><div class="lk-fake" aria-hidden="true">${fake}</div>
+      <div class="lk-cta"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><b>${esc(h)}</b><p>${esc(p)}</p>
+        <button type="button" class="btn btn-sm" data-acct="signin">${label}</button>
+        ${u ? "" : `<span class="small muted">Already have one? <button type="button" class="link-btn" data-acct="signin">Sign in</button></span>`}<span class="small muted">Free. 21 and over.</span></div></div>`;
+  }
+
+  window.PAAccount = { on: true, user, signIn, push, unlocked, lockHTML };
 })();

@@ -22,6 +22,9 @@ window.PASocial = function (S) {
   const SITE = window.SITE || {}, API = SITE.accountApi || SITE.oddsApi || "";
   const on = !!(API && SITE.googleClientId);
   const me = () => window.PAAccount?.user?.() || null;
+  // reading Social needs an account too (the server refuses it otherwise): until then, a blurred preview and a sign-up button
+  const unlocked = () => !!window.PAAccount?.unlocked?.();
+  const lockHTML = (kind) => window.PAAccount?.lockHTML?.(kind) || "";
 
   // ------------------------------------------------------------ talking to the server
   async function api(path, body) {
@@ -43,6 +46,7 @@ window.PASocial = function (S) {
   const feedPath = (before) => ui.mode === "user" ? `/profile?name=${encodeURIComponent(ui.user)}${before ? "&before=" + before : ""}`
     : `/feed?mode=${ui.mode === "following" ? "following" : "all"}${ui.mode === "topic" ? "&topic=" + encodeURIComponent(ui.topic) : ""}${before ? "&before=" + before : ""}`;
   function trending() {
+    if (!unlocked()) return [];
     if (ui.trending && Date.now() - ui.trending.at < 120000) return ui.trending.list;
     ui.trending = { at: Date.now(), list: ui.trending?.list || [] };
     api("/topics").then((d) => { ui.trending.list = d.topics; S.changed(); }).catch(() => {});
@@ -57,6 +61,7 @@ window.PASocial = function (S) {
     return false;
   }
   function load(force) {
+    if (!unlocked()) return;
     const k = key();
     if (ui.lists[k] && !force) return;
     if (ui.mode === "following" && !me()) { ui.lists[k] = { posts: [], need: true }; return; }
@@ -103,6 +108,8 @@ window.PASocial = function (S) {
         <div class="head-row"><a class="btn btn-ghost btn-sm" href="#social">‹ Social</a></div>`;
     }
     const u = me();
+    if (!unlocked()) return `<div class="ph-row"><h1 class="h-page">${ui.mode === "board" ? "Weekly leaderboard" : "Social"}</h1></div>
+      <p class="so-mission"><b>Everyone wins against the house.</b> Bettors share the picks, strategies and results that work for them, in the open.</p>`;
     if (ui.mode === "topic") return `<div class="ph-row"><h1 class="h-page so-topic-h"><span aria-hidden="true">#</span>${esc(ui.topic)}</h1></div>
       <p class="so-mission">Everything posted about ${esc(ui.topic)}.</p><div class="head-row"><a class="btn btn-ghost btn-sm" href="#social">‹ All posts</a></div>`;
     if (ui.mode === "board") return `<div class="ph-row"><h1 class="h-page">Weekly leaderboard</h1></div>
@@ -235,6 +242,7 @@ window.PASocial = function (S) {
   function draw() {
     const el = $("#socialView");
     if (!el || S.view() !== "social") return;
+    if (!unlocked()) { const kind = ui.mode === "board" ? "board" : "social"; if (el.dataset.ck !== "locked:" + kind) { el.dataset.ck = "locked:" + kind; el.innerHTML = lockHTML(kind); } return; }
     const list = ui.lists[key()];
     if (!list) { load(); return draw(); }
     if (ui.mode === "board") { el.dataset.ck = ""; return drawBoard(el, list); }
@@ -458,7 +466,17 @@ window.PASocial = function (S) {
   document.addEventListener("change", (e) => { if (e.target.name === "slip" && e.target.form?.id === "soNew") e.target.form.querySelector(".so-stake").hidden = !e.target.value; });
   document.addEventListener("submit", (e) => { if (e.target.id === "soNew") { e.preventDefault(); return submitNew(e.target); } const f = e.target.closest("[data-so-cform]"); if (f) { e.preventDefault(); addComment(f.dataset.soCform, f); } });
   // signing in or out changes likes, "mine" and the Following tab
-  addEventListener("storage", (e) => { if (e.key === "pa-account") { fresh(); if (S.view() === "social") render(); } });
+  // and unlocks or locks Social and the home page's live panel (in this tab too: account.js sends "pa-account")
+  function accountChanged() {
+    fresh();
+    clearTimeout(rl.t); Object.assign(rl, { posts: null, at: 0, t: 0, gap: FAST, first: true, err: false }); rl.seen.clear();
+    const box = railBox(); if (box) box.innerHTML = "";
+    if (S.view() === "social") render();
+    if (S.view() === "home") rail();
+    S.changed();
+  }
+  addEventListener("storage", (e) => { if (e.key === "pa-account") accountChanged(); });
+  addEventListener("pa-account", accountChanged);
 
   // ------------------------------------------------------------ the home page's live panel
   // Newest posts from everyone, like a stream's chat beside the page: on the right on a wide screen,
@@ -473,6 +491,7 @@ window.PASocial = function (S) {
     box.hidden = !on;
     document.getElementById("homeView")?.classList.toggle("has-live", on);
     if (!on) return;
+    if (!unlocked()) { clearTimeout(rl.t); rl.t = 0; return drawRail(); }
     if (!rl.busy && !rl.t && Date.now() - rl.at > rl.gap) pullRail();
     drawRail();
   }
@@ -481,7 +500,7 @@ window.PASocial = function (S) {
     if (S.view() === "home" && !document.hidden) rl.t = setTimeout(() => { rl.t = 0; pullRail(); }, rl.gap);
   }
   async function pullRail() {
-    if (S.view() !== "home" || document.hidden || rl.busy) return;
+    if (S.view() !== "home" || document.hidden || rl.busy || !unlocked()) return;
     rl.busy = true;
     try {
       const d = await api("/feed?mode=all"), fresh = d.posts.filter((p) => !rl.seen.has(p.id));
@@ -507,12 +526,13 @@ window.PASocial = function (S) {
   function drawRail() {
     const box = railBox();
     if (!box || box.hidden) return;
-    const list = !rl.posts ? `<p class="lv-note muted">${rl.err ? "Couldn't load posts. Trying again soon." : "Loading…"}</p>`
+    const list = !unlocked() ? lockHTML("rail") : !rl.posts ? `<p class="lv-note muted">${rl.err ? "Couldn't load posts. Trying again soon." : "Loading…"}</p>`
       : !rl.posts.length ? `<p class="lv-note muted">No posts yet. <a href="#social">Be the first to share a parlay ›</a></p>`
       : `<ol class="lv-list">${rl.posts.map(railItem).join("")}</ol>`;
     if (!box.firstElementChild) box.innerHTML = `<div class="lv-head"><span class="live-dot" aria-hidden="true"></span><h2>Live from bettors</h2><a class="lv-all" href="#social">Social ›</a></div>
       <div class="lv-scroll" aria-live="off"></div><a class="btn btn-sm lv-post" href="#social">+ Share a parlay</a>`;
     const sc = box.querySelector(".lv-scroll");
+    box.classList.toggle("is-locked", !unlocked());
     if (sc.dataset.html === list) return;
     const top = sc.scrollTop, left = sc.scrollLeft;
     sc.innerHTML = list; sc.dataset.html = list;

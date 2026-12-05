@@ -32,7 +32,7 @@
    GET  /data                                    when each saved item last changed
    GET  /data?keys=a,b                           the saved items themselves
    PUT  /data  {key, value}                      save one item (value null removes it)
-   Social (reading is open to everyone; posting, liking, commenting and following need an account):
+   Social (everything here needs an account with a username, reading included):
    GET  /feed?mode=all|following&topic=<t>&before=<ms>   newest posts, 20 at a time: everyone's, or people you follow plus your own (topic: just that topic)
    GET  /topics                                  topics people posted about most this week
    GET  /profile?name=<username>                 a person's profile and posts
@@ -310,7 +310,13 @@ async function account(req, env, url, send) {
     return send({ ok: true });
   }
 
-  if (method === "GET" && (path === "/feed" || path === "/topics" || path === "/profile" || path === "/comments" || path === "/leaderboard" || path === "/chat" || path === "/users")) return social(req, env, url, send, me);
+  // reading Social, the leaderboard and game chat needs an account too (a username, 21+, and the Terms agreed)
+  if (method === "GET" && (path === "/feed" || path === "/topics" || path === "/profile" || path === "/comments" || path === "/leaderboard" || path === "/chat" || path === "/users")) {
+    if (!me) return send({ error: "Create a free account to see this.", locked: true }, 401);
+    if (!me.username || !me.adult_at) return send({ error: "Pick a username first.", locked: true }, 403);
+    if (!me.terms_at) return send({ error: "Agree to the Terms of service and Privacy policy first.", terms: true, locked: true }, 403);
+    return social(req, env, url, send, me);
+  }
 
   if (path === "/auth/signout" && method === "POST") {
     if (me) await env.DB.batch([

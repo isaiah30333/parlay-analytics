@@ -2,8 +2,9 @@
    LIVE — what's happening in a game or fight without watching it:
    the play-by-play (drawn by search.js from ESPN), a one-tap search of
    what people are saying on X right now, and a live chat for everyone on
-   the page. Chat lives on the worker (/chat): anyone can read it, people
-   with an account and a username can write in it. Each game has its own
+   the page. Chat lives on the worker (/chat): reading and writing both
+   need an account with a username (without one, a blurred preview and a
+   sign-up button show instead). Each game has its own
    room ("game:nba:401909452"); a fight's room is its two fighters
    ("bout:ufc:3949584-4024753"). Rooms are kept two weeks.
    ===================================================================== */
@@ -13,6 +14,7 @@ window.PALive = function (S) {
   const SITE = window.SITE || {}, API = SITE.accountApi || SITE.oddsApi || "";
   const on = !!(API && SITE.googleClientId);
   const me = () => window.PAAccount?.user?.() || null;
+  const unlocked = () => !!window.PAAccount?.unlocked?.();
   // how often to ask for new messages: every 5 seconds while people are talking, slowing to every
   // 30 when it's quiet, and every minute when the chat is scrolled off screen. Nothing while the tab is hidden.
   const FAST = 5000, SLOW = 30000, AWAY = 60000;
@@ -50,6 +52,16 @@ window.PALive = function (S) {
   }
   function paint(sec) {
     const r = R(sec.dataset.chat), box = sec.querySelector(".lv-msgs");
+    if (!unlocked()) {
+      sec.classList.add("is-locked");
+      if (!box.querySelector(".lk")) box.innerHTML = window.PAAccount?.lockHTML?.("chat") || "";
+      sec.querySelector(".lv-n").textContent = "";
+      const foot = sec.querySelector(".lv-foot");
+      foot.dataset.kind = "locked"; foot.innerHTML = "";
+      return;
+    }
+    sec.classList.remove("is-locked");
+    if (box.querySelector(".lk")) { box.innerHTML = ""; box.dataset.seen = ""; }
     const near = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
     box.innerHTML = !r.loaded ? `<p class="muted small lv-empty">${r.err ? esc(r.err) : "Loading the chat…"}</p>`
       : r.msgs.length ? r.msgs.map(msgHTML).join("") : `<p class="muted small lv-empty">No messages yet. Say what you're seeing.</p>`;
@@ -61,11 +73,11 @@ window.PALive = function (S) {
     foot.dataset.kind = want;
     foot.innerHTML = u
       ? `<form class="lv-form" data-lv-form><input class="input" name="body" maxlength="280" autocomplete="off" placeholder="Say something to everyone on this game" aria-label="Chat message" value="${esc(r.draft)}"><button type="submit" class="btn btn-sm">Send</button></form>`
-      : `<button type="button" class="btn btn-sm" data-lv-signin>Sign in to chat</button><span class="muted small">Anyone can read along.</span>`;
+      : `<button type="button" class="btn btn-sm" data-lv-signin>Sign in to chat</button>`;
   }
   async function pull(room) {
     const r = R(room), had = r.msgs.length;
-    if (r.busy) return 0;
+    if (r.busy || !unlocked()) return 0;
     r.busy = true;
     try {
       const d = await api(`/chat?room=${encodeURIComponent(room)}${r.loaded && r.last ? `&after=${r.last}` : ""}`);
@@ -94,7 +106,7 @@ window.PALive = function (S) {
   function wait(ms) { clearTimeout(timer); gap = ms; timer = setTimeout(tick, ms); }
   async function tick() {
     const s = shown();
-    if (!s || document.hidden) return;   // gone, or the tab's in the background: coming back starts it again
+    if (!s || document.hidden || !unlocked()) return;   // gone, the tab's in the background, or no account yet: coming back or signing in starts it again
     const got = await pull(s.dataset.chat);
     quiet = got > 0 ? 0 : quiet + 1;
     const lively = Date.now() - busyAt < 60000;   // you typed or sent something in the last minute
@@ -154,8 +166,10 @@ window.PALive = function (S) {
       }
     } catch (err) { toast(err.message); }
   });
-  // a sign-in in another tab swaps "Sign in to chat" for the message box (here, the next poll does it)
-  window.addEventListener("storage", () => document.querySelectorAll("[data-chat]").forEach(paint));
+  // signing in (here or in another tab) unlocks the chat and starts it
+  const accountChanged = () => { document.querySelectorAll("[data-chat]").forEach(paint); if (unlocked() && shown()) { quiet = 0; mount(shown().parentNode); } };
+  window.addEventListener("storage", (e) => { if (e.key === "pa-account") accountChanged(); });
+  window.addEventListener("pa-account", accountChanged);
 
   return { on, xButton, xHref, chatHTML, mount, keep };
 };
