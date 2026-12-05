@@ -167,7 +167,8 @@ window.PAMoney = function (S) {
         return `<article class="card mn-book"><h3>${mark(name)}${esc(name)}</h3>${list.length || cash.length ? `<dl>${cash.length ? `<div><dt>Balance</dt><dd class="mono">${dep + t.net - t.risk < 0 ? "–" : ""}${usd(dep + t.net - t.risk)}</dd></div>` : ""}<div><dt>Profit</dt><dd class="mono ${cls(t.net)}">${net(t.net)}</dd></div><div><dt>Bets</dt><dd class="mono">${t.n}</dd></div></dl>` : `<p class="muted small">Nothing logged.</p>`}
           <div class="mn-bkbtns">${url ? `<a class="link-btn" href="${url}" target="_blank" rel="noopener">Open ↗</a>` : ""}<button type="button" class="link-btn" data-mn="import" data-book="${esc(name)}">Import</button><button type="button" class="link-btn" data-mn="cash" data-book="${esc(name)}">Deposit or withdrawal</button></div></article>`;
       }).join("")}</div>
-      ${data.cash.length ? `<h2 class="an-h">Deposits and withdrawals</h2><div class="card mn-list">${[...data.cash].sort((a, b) => b.at.localeCompare(a.at)).map((c) => `<div class="mn-bet">${mark(c.book)}<span class="mn-what"><b>${c.kind === "in" ? "Deposit" : "Withdrawal"}</b><span>${esc(dayTxt(c.at))} · ${esc(c.book)}</span></span><span class="mn-amt"><b class="mono">${usd(c.amt)}</b></span><button type="button" class="link-btn danger-link" data-mn-uncash="${esc(c.id)}">Delete</button></div>`).join("")}</div>` : ""}`;
+      ${data.cash.length ? `<h2 class="an-h">Deposits and withdrawals</h2><div class="card mn-list">${[...data.cash].sort((a, b) => b.at.localeCompare(a.at)).map((c) => `<div class="mn-bet">${mark(c.book)}<span class="mn-what"><b>${c.kind === "in" ? "Deposit" : "Withdrawal"}</b><span>${esc(dayTxt(c.at))} · ${esc(c.book)}</span></span><span class="mn-amt"><b class="mono">${usd(c.amt)}</b></span><button type="button" class="link-btn danger-link" data-mn-uncash="${esc(c.id)}">Delete</button></div>`).join("")}</div>` : ""}
+      <h2 class="an-h">Move or back up my data</h2><div class="card mn-move"><p>Your parlays, bets and dashboards are saved in this browser only. Save them to a file, then load that file on another device or web address.</p><div class="mn-btns"><button type="button" class="btn btn-sm" data-mn="backup">Save a file</button><label class="btn btn-ghost btn-sm si-file">Load a file<input type="file" id="mnRestore" accept=".json,application/json"></label></div></div>`;
   }
   const TABS = [["overview", "Overview"], ["bets", "Bets"], ["accounts", "Accounts"]];
   const render = () => { if (S.view() === "money") $("#moneyView").innerHTML = ui.tab === "bets" ? betsHTML() : ui.tab === "accounts" ? accounts() : overview(); };
@@ -351,6 +352,31 @@ window.PAMoney = function (S) {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  // ------------------------------------------------------------ move everything to another browser or web address
+  const KEYS = ["parlay-analytics:v2", KEY, "pa-dashboards:v1"];
+  const read = (k, from) => { try { return JSON.parse(from ? from[k] : store.get(k)); } catch (_) { return null; } };
+  const count = (from) => { const a = (read(KEYS[0], from)?.slips || []).filter((x) => x?.legs?.length).length, b = (read(KEYS[1], from)?.bets || []).length, c = (read(KEYS[2], from)?.dashboards || []).length, n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`; return { a, b, txt: `${n(a, "parlay")}, ${n(b, "logged bet")} and ${n(c, "dashboard")}` }; };
+  function backup() {
+    const out = { app: "parlay-analytics", version: 1, saved: new Date().toISOString(), data: {} };
+    KEYS.forEach((k) => { const v = store.get(k); if (v) out.data[k] = v; });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" })); a.download = `parlay-data-${ymdLocal()}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast(`Saved ${count().txt}`);
+  }
+  async function restore(file) {
+    let d = null;
+    try { d = JSON.parse(await file.text()); } catch (_) {}
+    const ok = d?.app === "parlay-analytics" && d.data && KEYS.some((k) => typeof d.data[k] === "string") && KEYS.every((k) => d.data[k] == null || (typeof d.data[k] === "string" && read(k, d.data) && typeof read(k, d.data) === "object"));
+    if (!ok) return toast("That isn't a file saved from this page.");
+    const have = count();
+    if (!confirm(`Load ${count(d.data).txt}?${have.a || have.b ? `\n\nThis replaces what's in this browser now: ${have.txt}.` : ""}`)) return;
+    const old = KEYS.map((k) => store.get(k));
+    KEYS.forEach((k) => { if (d.data[k]) store.set(k, d.data[k]); });
+    if (KEYS.some((k) => d.data[k] && store.get(k) !== d.data[k])) { KEYS.forEach((k, i) => old[i] && store.set(k, old[i])); return toast("This browser wouldn't save the data, so nothing changed."); }
+    location.reload();
+  }
+
   // ------------------------------------------------------------ events
   document.addEventListener("click", (e) => {
     const t = e.target.closest("button");
@@ -373,10 +399,11 @@ window.PAMoney = function (S) {
     if (d.mn === "cash") return cashForm(d.book);
     if (d.mn === "limit") return limitForm();
     if (d.mn === "export") return exportCSV();
+    if (d.mn === "backup") return backup();
     if (d.mn === "more") { ui.n += 100; return render(); }
   });
   document.addEventListener("input", (e) => { if (e.target.id === "mnSearch") { ui.q = e.target.value; ui.n = 40; $("#mnRows").innerHTML = betRows(); } });
-  document.addEventListener("change", (e) => { if (e.target.id === "mnBook") { ui.book = e.target.value; ui.n = 40; $("#mnRows").innerHTML = betRows(); } });
+  document.addEventListener("change", (e) => { if (e.target.id === "mnRestore" && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ""; return restore(f); } if (e.target.id === "mnBook") { ui.book = e.target.value; ui.n = 40; $("#mnRows").innerHTML = betRows(); } });
   document.addEventListener("keydown", (e) => {
     if (!e.target.matches?.(".mn-plot") || !/^Arrow(Left|Right)$/.test(e.key)) return;
     e.preventDefault();
