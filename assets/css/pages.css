@@ -801,8 +801,57 @@ body:has(.slip-bar:not([hidden])) .site-footer { padding-bottom: 104px; }
 main.page { position: relative; z-index: 0; }
 
 .an-h { margin: 34px 0 14px; font-size: 1.25rem; }
-#homeView > .an-h:first-child { margin-top: 0; }
-#homeView > .ex-bar + .an-h { margin-top: 22px; }
+.hm-main > .an-h:first-child { margin-top: 0; }
+.hm-main > .ex-bar + .an-h { margin-top: 22px; }
+
+/* the live panel: newest posts from everyone, beside the page like a stream's chat */
+#homeView.has-live { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+#homeView[hidden] { display: none; }
+.hm-main { min-width: 0; }
+.hm-live { position: sticky; top: calc(var(--header-h) + 12px); display: flex; flex-direction: column; height: calc(100vh - var(--header-h) - 28px); max-height: 760px; min-height: 360px; padding: 0; overflow: hidden; }
+.lv-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.lv-head h2 { margin: 0; font-size: .95rem; }
+.lv-head .live-dot { flex: none; background: var(--up); animation: pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .lv-head .live-dot { animation: none; } }
+.lv-all { margin-left: auto; font-size: .8rem; }
+.lv-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.lv-list { list-style: none; margin: 0; padding: 4px 0; }
+.lv-item + .lv-item { border-top: 1px solid var(--border); }
+.lv-a { display: flex; gap: 10px; padding: 10px 14px; color: var(--text); text-decoration: none; }
+.lv-a:hover { background: var(--hover-fill); }
+.lv-a .so-av { flex: none; margin-top: 2px; }
+.lv-body { display: grid; gap: 3px; min-width: 0; font-size: .84rem; line-height: 1.35; }
+.lv-top { display: flex; align-items: baseline; justify-content: flex-start; gap: 6px; min-width: 0; font-size: .8rem; }
+.lv-ago { margin-left: auto; flex: none; font-size: .74rem; }
+.lv-top b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lv-topic { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .76rem; color: var(--accent); }
+.lv-cap { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.lv-slip { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: .78rem; }
+.lv-n { color: var(--text-muted); }
+.lv-slip .pill { font-size: .66rem; padding: 1px 7px; }
+.lv-legs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; color: var(--text-muted); }
+.lv-note { padding: 16px 14px; font-size: .86rem; }
+.lv-post { margin: 10px 14px 12px; justify-content: center; }
+.lv-item.is-new { animation: lv-in .5s ease-out; }
+.lv-item.is-new .lv-a { animation: lv-glow 2.4s ease-out; }
+@keyframes lv-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes lv-glow { from { background: color-mix(in srgb, var(--accent) 14%, transparent); } }
+.so-post.so-flash { animation: so-flash 2.2s ease-out; }
+@keyframes so-flash { 0%, 30% { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .lv-item.is-new, .lv-item.is-new .lv-a, .so-post.so-flash { animation: none; } }
+/* narrower screens: the panel moves above the games as a row of cards to swipe */
+@media (max-width: 1000px) {
+  #homeView.has-live { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .hm-live { order: -1; position: static; height: auto; min-height: 0; max-height: none; margin-bottom: 22px; }
+  .lv-head { padding: 10px 12px; }
+  .lv-scroll { overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+  .lv-list { display: flex; gap: 0; padding: 0; }
+  .lv-item { flex: 0 0 min(78%, 270px); scroll-snap-align: start; }
+  .lv-item + .lv-item { border-top: 0; border-left: 1px solid var(--border); }
+  .lv-a { height: 100%; padding: 10px 12px; }
+  .lv-cap { -webkit-line-clamp: 2; }
+  .lv-post { display: none; }
+}
 .ex-bar { display: flex; align-items: flex-start; gap: 10px 14px; flex-wrap: wrap; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
 .ex-bar-k { font-family: var(--font-mono); font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); padding-top: 8px; white-space: nowrap; }
 .ex-chips { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; min-width: 0; }

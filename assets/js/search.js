@@ -952,7 +952,7 @@ window.PASearch = function (S) {
   // the same day's slate the sport's own Games tab shows: today's date, and every college game, not just the featured ones
   const dayURL = (sp) => `${API}${sp.path}/scoreboard?dates=${S.ymdLocal().replaceAll("-", "")}${sp.groups ? `&groups=${sp.groups}&limit=400` : ""}`;
   function renderHome() {
-    const el = $("#homeView"), today = S.ymdLocal();
+    const el = $("#homeView .hm-main"), today = S.ymdLocal();
     const strips = HOME_GAMES.map((k) => {
       const sp = window.sportByKey(k), c = loadQ(dayURL(sp));
       if (!c.data) return c.err ? "" : null;

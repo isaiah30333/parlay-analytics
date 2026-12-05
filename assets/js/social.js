@@ -69,7 +69,7 @@ window.PASocial = function (S) {
     const list = (ui.lists[k] = { posts: ui.lists[k]?.posts || [], loading: true });
     api(feedPath()).then((d) => { list.posts = d.posts; list.more = d.posts.length === 20; if (d.user) ui.profiles[ui.user] = d.user; S.changed(); })
       .catch((e) => { list.err = e.status === 404 ? e.message : "Couldn't load posts. Try again in a minute."; })
-      .finally(() => { list.loading = false; draw(); });
+      .finally(() => { list.loading = false; draw(); focusPost(); });
   }
   function more() {
     const list = ui.lists[key()], last = list?.posts.at(-1);
@@ -128,7 +128,7 @@ window.PASocial = function (S) {
     const st = hasSlip ? slipStatus(p.legs) : { cls: "text", title: "", results: [] }, price = !hasSlip ? null : p.odds != null ? { am: p.odds } : combined(p.legs);
     const dec = price ? (price.am > 0 ? 1 + price.am / 100 : 1 + 100 / -price.am) : null;
     const open = !!ui.open[p.id], cm = ui.comments[p.id], u = me();
-    return `<article class="card so-post is-${st.cls}" data-post="${esc(p.id)}">
+    return `<article class="card so-post is-${st.cls}${ui.flash === p.id ? " so-flash" : ""}" data-post="${esc(p.id)}">
       <header class="so-top"><a class="so-who" href="#u/${esc(p.username)}">${avatar(p.username)}<b>${esc(p.username)}</b></a>${!p.mine && !p.followed && ui.mode !== "user" ? `<button type="button" class="link-btn so-fol" data-so-pfollow="${esc(p.username)}">Follow</button>` : ""}<span class="muted small">· ${ago(p.at)}</span>
         <span class="so-spacer"></span>${hasSlip ? `<span class="pill ${st.cls}">${esc(st.title)}</span>` : ""}
         <span class="so-more"><button type="button" class="icon-btn so-dots" data-so-menu="${esc(p.id)}" aria-label="More" aria-expanded="${ui.menu === p.id}">⋯</button>
@@ -290,7 +290,7 @@ window.PASocial = function (S) {
     // tapping anywhere else closes the results; back in the box opens them again
     document.querySelectorAll(".so-find").forEach((f) => { const r = f.querySelector(".so-find-res"); r.hidden = !f.contains(e.target) || !r.innerHTML || !f.querySelector("input").value.trim(); });
   });
-  function render() { load(); draw(); }
+  function render() { load(); draw(); focusPost(); }
 
   // ------------------------------------------------------------ actions
   const findPost = (id) => Object.values(ui.lists).flatMap((l) => l.posts || []).filter((p) => p.id === id);
@@ -460,5 +460,83 @@ window.PASocial = function (S) {
   // signing in or out changes likes, "mine" and the Following tab
   addEventListener("storage", (e) => { if (e.key === "pa-account") { fresh(); if (S.view() === "social") render(); } });
 
-  return { on, route, head, render, draw, legs, post, refreshAll: fresh };
+  // ------------------------------------------------------------ the home page's live panel
+  // Newest posts from everyone, like a stream's chat beside the page: on the right on a wide screen,
+  // a row of cards to swipe on a phone. It checks for new posts every 15 seconds while people are
+  // posting, slows to once a minute when it's quiet, and stops when the home page isn't on screen.
+  const rl = { posts: null, seen: new Set(), at: 0, gap: 15000, t: 0, busy: false, err: false, first: true };
+  const FAST = 15000, SLOW = 60000;
+  const railBox = () => $("#homeView .hm-live");
+  function rail() {
+    const box = railBox();
+    if (!box) return;
+    box.hidden = !on;
+    document.getElementById("homeView")?.classList.toggle("has-live", on);
+    if (!on) return;
+    if (!rl.busy && !rl.t && Date.now() - rl.at > rl.gap) pullRail();
+    drawRail();
+  }
+  function tickRail() {
+    clearTimeout(rl.t); rl.t = 0;
+    if (S.view() === "home" && !document.hidden) rl.t = setTimeout(() => { rl.t = 0; pullRail(); }, rl.gap);
+  }
+  async function pullRail() {
+    if (S.view() !== "home" || document.hidden || rl.busy) return;
+    rl.busy = true;
+    try {
+      const d = await api("/feed?mode=all"), fresh = d.posts.filter((p) => !rl.seen.has(p.id));
+      rl.gap = fresh.length && !rl.first ? FAST : Math.min(Math.round(rl.gap * 1.5), SLOW);
+      rl.newIds = rl.first ? new Set() : new Set(fresh.map((p) => p.id));
+      fresh.forEach((p) => rl.seen.add(p.id));
+      rl.posts = d.posts; rl.err = false; rl.first = false;
+    } catch (_) { rl.err = true; rl.gap = SLOW; }
+    rl.busy = false; rl.at = Date.now();
+    drawRail(); tickRail();
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && S.view() === "home") rail(); });
+  function railItem(p) {
+    const hasSlip = p.legs.length > 0, price = !hasSlip ? null : p.odds != null ? { am: p.odds } : combined(p.legs);
+    const legs = p.legs.slice(0, 3).map((l) => slipTitle(l)).join(" · ") + (p.legs.length > 3 ? ` · +${p.legs.length - 3} more` : "");
+    const res = p.rank?.result, resTxt = res === "won" ? "Won" : res === "lost" ? "Lost" : res === "push" ? "Push" : "";
+    return `<li class="lv-item${rl.newIds?.has(p.id) ? " is-new" : ""}"><a class="lv-a" href="#social" data-lv-post="${esc(p.id)}">${avatar(p.username, "so-av-sm")}<span class="lv-body">
+      <span class="lv-top"><b>${esc(p.username)}</b><span class="lv-ago muted">${ago(p.at)}</span></span>${p.topic ? `<span class="lv-topic">#${esc(p.topic)}</span>` : ""}
+      ${p.caption ? `<span class="lv-cap">${esc(p.caption)}</span>` : ""}
+      ${hasSlip ? `<span class="lv-slip"><span class="lv-n">${p.legs.length}-leg${p.legs.length === 1 ? " bet" : " parlay"}</span>${price ? `<b class="mono">${fmtOdds(price.am)}</b>` : ""}${resTxt ? `<span class="pill ${res}">${resTxt}</span>` : ""}${p.tails ? `<span class="muted">${p.tails} tailing</span>` : ""}</span><span class="lv-legs">${esc(legs)}</span>` : ""}
+    </span></a></li>`;
+  }
+  function drawRail() {
+    const box = railBox();
+    if (!box || box.hidden) return;
+    const list = !rl.posts ? `<p class="lv-note muted">${rl.err ? "Couldn't load posts. Trying again soon." : "Loading…"}</p>`
+      : !rl.posts.length ? `<p class="lv-note muted">No posts yet. <a href="#social">Be the first to share a parlay ›</a></p>`
+      : `<ol class="lv-list">${rl.posts.map(railItem).join("")}</ol>`;
+    if (!box.firstElementChild) box.innerHTML = `<div class="lv-head"><span class="live-dot" aria-hidden="true"></span><h2>Live from bettors</h2><a class="lv-all" href="#social">Social ›</a></div>
+      <div class="lv-scroll" aria-live="off"></div><a class="btn btn-sm lv-post" href="#social">+ Share a parlay</a>`;
+    const sc = box.querySelector(".lv-scroll");
+    if (sc.dataset.html === list) return;
+    const top = sc.scrollTop, left = sc.scrollLeft;
+    sc.innerHTML = list; sc.dataset.html = list;
+    sc.scrollTop = top; sc.scrollLeft = left;
+  }
+  // a post in the panel opens it in Social's Worldwide feed, scrolled to and highlighted
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-lv-post]");
+    if (!a) return;
+    const id = a.dataset.lvPost;
+    if (!ui.lists.all?.posts.some((p) => p.id === id)) ui.lists.all = { posts: [...(rl.posts || [])], more: (rl.posts || []).length === 20 };
+    ui.focus = id;
+    setTimeout(() => { draw(); focusPost(); }, 0);   // the page may have switched to Social before this ran
+  });
+  function focusPost() {
+    if (!ui.focus || S.view() !== "social" || ui.mode !== "all") return;
+    const el = document.querySelector(`#socialView [data-post="${CSS.escape(ui.focus)}"]`);
+    if (!el) return;
+    const id = ui.focus;
+    ui.focus = ""; ui.flash = id;   // kept through redraws until it fades
+    el.classList.add("so-flash");
+    requestAnimationFrame(() => el.scrollIntoView({ block: "center" }));
+    setTimeout(() => { if (ui.flash === id) ui.flash = ""; document.querySelector(`#socialView [data-post="${CSS.escape(id)}"]`)?.classList.remove("so-flash"); }, 2200);
+  }
+
+  return { on, route, head, render, draw: () => { draw(); focusPost(); }, legs, post, refreshAll: fresh, rail };
 };

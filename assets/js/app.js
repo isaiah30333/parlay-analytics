@@ -3287,6 +3287,7 @@
     if (track) { hideAdded(); renderTrack(); }
     cash.render();
     if (view === "social") soc.draw();
+    if (view === "home") soc.rail();
   }
   let headHTML = "";
   function renderHead() {
