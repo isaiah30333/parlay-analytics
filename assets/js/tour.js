@@ -9,8 +9,11 @@ window.PATour = function (S) {
   // a sport that's in season, so there are games to point at
   const sport = () => { const m = new Date().getMonth() + 1; return m >= 9 || m === 1 ? "nfl" : m <= 5 ? "nba" : "mlb"; };
   let match = "";
+  // Social, Sign in and Feedback exist only when accounts are on (googleClientId in config.js)
+  const acct = () => !!window.SITE?.googleClientId;
+  const ifAcct = (h) => () => (acct() ? h : "");
   const STEPS = [
-    { go: "#home", title: "Welcome to BettorsData", text: "Here's a quick look around. You research and build your bets here, then place them with your own sportsbook. This site never takes a bet." },
+    { go: "#home", title: "Welcome to BettorsData", text: "Research and build your parlays here, share them with other bettors, then place them with your own sportsbook. This site never takes a bet. It's built with its community, so tell us what you want to see." },
     { go: "#home", at: ".hm-hero .ask", title: "Ask it anything", text: "Type a player, a team or a question, like “Curry stats against the Lakers”. You get the answer with the games behind it." },
     { go: "#home", at: "#tabBar .tabbar-in", title: "Pick a sport", text: "Every sport has its own tab. Slide sideways on a phone to see them all." },
     { go: () => "#" + sport(), at: "#board .match", title: "Tap a line to add it", text: "Tap any spread, moneyline or total to put it in a parlay. Tap it again to take it off. Tap anywhere else on the game to open it." },
@@ -18,11 +21,15 @@ window.PATour = function (S) {
     { go: () => match, at: ".our-nums, .eg", wait: 14, title: "Is the line fair?", text: "Each match compares our number with the sportsbook's and shows how the teams stack up. New to the plus and minus signs? Tap “What does this mean?”" },
     { go: () => match, at: ".px", wait: 2, title: "Find the best price", text: "The same bet pays differently at each sportsbook. The best one is marked." },
     { go: () => match, at: ".gm-tabs", title: "Everything about this match", text: "Hot players, props and news for just these two teams. In Props, every line shows the case for and against it." },
-    { go: "#parlays", at: ".ph-row", title: "Your parlays", text: "Follow every leg live here. You can also copy a slip in from a screenshot, or tap Place it on a parlay to open it at your sportsbook." },
-    { go: "#money", at: '.tab[data-tab="money"]', title: "Track your money", text: "Log the bets you really place to see your profit, and set a monthly loss limit." },
+    { go: "#parlays", at: ".ph-row", title: "Your parlays", text: "Follow every leg live here. Copy a slip in from a screenshot, tap Place it to open a parlay at your sportsbook, or tap Post to share it." },
+    { go: ifAcct("#social"), at: ".page-head .seg", title: "Social", text: "See the parlays other bettors post, each one graded live from the real games. Like, comment and follow the people whose picks you trust." },
+    { go: ifAcct("#social/leaderboard"), at: ".so-bnav", wait: 6, title: "The weekly leaderboard", text: "Who's winning this week, by % return and by dollars won. We record the market price when a parlay is posted, so no one can make up their odds." },
+    { go: "#money", at: '.tab[data-tab="money"]', title: "Track your money", text: "Log the bets you really place to see your profit, which legs busted a parlay, and your deposits kept apart from your winnings. Set a monthly loss limit too." },
     { go: "#money/accounts", at: ".mn-first, .mn-apps", title: "Add your betting apps", text: "Pick the apps you use, like FanDuel or DraftKings. You'll see what works with each one, and their links come first when you place a parlay." },
     { go: "#home", at: '.tab[data-tab="dash"]', title: "Build your own dashboard", text: "Put the scores, odds and player stats you care about on one page." },
-    { go: "#home", title: "You're ready", text: "Bet only what you can afford to lose. If it stops being fun, call 1-800-GAMBLER." },
+    { go: ifAcct("#home"), at: ".acct-signin, .acct-face", title: "Sign in to keep it all", text: "Sign in with Google to save your parlays, bets and dashboards to every device, and to post, comment and follow. It's free, and you can still look around without it." },
+    { go: ifAcct("#feedback"), at: '.tab[data-tab="feedback"]', title: "Help build BettorsData", text: "This site grows from what you tell us. Ask for a feature, report something broken, or share an idea in Feedback. We read every message, and what you ask for decides what we build next." },
+    { go: "#home", title: "You're ready", text: () => (acct() ? "Got an idea along the way? Tap Feedback anytime. " : "") + "Bet only what you can afford to lose. If it stops being fun, call 1-800-GAMBLER." },
   ];
   let i = -1, dir = 1, el = null, raf = 0, token = 0, back = null;
 
@@ -69,7 +76,7 @@ window.PATour = function (S) {
     el.classList.remove("is-busy");
     b.innerHTML = `<h2 id="tourTitle"></h2><p id="tourText"></p><div class="tour-bar" aria-hidden="true"><i style="width:${((i + 1) / STEPS.length) * 100}%"></i></div>
       <div class="tour-btns">${last ? "" : `<button type="button" class="link-btn" data-tour="skip">Skip the intro</button>`}<span>${i + 1} of ${STEPS.length}</span>${i ? `<button type="button" class="btn btn-ghost btn-sm" data-tour="back">Back</button>` : ""}<button type="button" class="btn btn-sm" data-tour="next">${last ? "Start exploring" : i ? "Next" : "Show me"}</button></div>`;
-    b.querySelector("#tourTitle").textContent = s.title; b.querySelector("#tourText").textContent = s.text;
+    b.querySelector("#tourTitle").textContent = s.title; b.querySelector("#tourText").textContent = typeof s.text === "function" ? s.text() : s.text;
     b.querySelector('[data-tour="next"]').focus({ preventScroll: true });
   }
   function key(e) {
