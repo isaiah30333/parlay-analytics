@@ -1093,3 +1093,45 @@ span.ph-new { display: flex; gap: 8px; }
 .mn-more { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 16px; }
 
 .px-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px 0; border-top: 1px solid var(--border); font-size: .86rem; color: var(--text-muted); }
+
+/* ---------- our number: logos and the plain-words guide ---------- */
+.our-nums b { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.our-nums img { width: 40px; height: 40px; object-fit: contain; }
+.our-parts b { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; }
+.our-parts img { width: 18px; height: 18px; object-fit: contain; }
+.our-info { margin-top: 8px; }
+.our-guide { margin: 14px 0; padding: 14px 16px; border-radius: var(--radius-sm); background: var(--bg-subtle); text-align: left; }
+.our-guide ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px 24px; margin: 0 0 12px; padding: 0; }
+.our-guide li { display: flex; gap: 12px; font-size: .92rem; line-height: 1.45; }
+.our-guide img { width: 32px; height: 32px; flex: none; object-fit: contain; }
+.our-guide li b { display: block; font-family: var(--font-mono); }
+.our .our-guide p { max-width: none; margin: 0; font-size: .92rem; text-wrap: wrap; }
+
+/* ---------- intro tour ---------- */
+.hm-tour { margin-top: 14px; padding: 4px 8px; border: 0; background: none; color: #fff; font-size: .92rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-shadow: 0 1px 10px rgba(0,0,0,.6); }
+.tour { position: fixed; inset: 0; z-index: 200; }
+.tour-hole { position: fixed; border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(6, 4, 6, .78), 0 0 0 2px var(--accent); pointer-events: none; transition: left .25s, top .25s, width .25s, height .25s; }
+.tour-box { position: fixed; width: min(400px, calc(100vw - 24px)); padding: 20px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); cursor: pointer; transition: opacity .15s; }
+.tour-box:empty, .is-busy .tour-box { opacity: 0; pointer-events: none; }
+.tour-box h2 { margin: 0 0 8px; font-size: 1.3rem; }
+.tour-box p { margin: 0 0 16px; }
+.tour-bar { height: 4px; border-radius: 2px; background: var(--bg-subtle); overflow: hidden; }
+.tour-bar i { display: block; height: 100%; background: var(--accent); }
+.tour-btns { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.tour-btns span { margin-left: auto; font-size: .82rem; color: var(--text-muted); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .tour-hole, .tour-box { transition: none; } }
+
+/* ---------- my betting apps ---------- */
+.mn-first { margin-top: 0; }
+.mn-book h3 span { flex: 1; }
+.mn-book h3 > span.bk { flex: none; }
+.mn-how { list-style: none; margin: 0; padding: 0; }
+.mn-how li { padding: 7px 0; border-top: 1px solid var(--border); }
+.mn-how span { display: block; font-size: .78rem; color: var(--text-muted); }
+.mn-how b { font-weight: 600; font-size: .9rem; }
+.mn-how b.lv2 { color: var(--up); }
+.mn-add { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
+.mn-add .card { display: grid; justify-items: center; gap: 6px; padding: 16px 10px; cursor: pointer; }
+.mn-add .card:hover { border-color: var(--accent); }
+.mn-add .card > span:last-child { font-size: .86rem; font-weight: 600; color: var(--accent); }
+.mn-note { margin-top: 16px; }

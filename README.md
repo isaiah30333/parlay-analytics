@@ -37,7 +37,8 @@ One tab bar runs across every page: **Home**, **Parlays**, one tab per sport, an
   - **Box score** and **News** for the two teams.
 - **Story pages** (`#story/...`): headline, photo, summary, and the players and teams in the story. The full text stays on ESPN, linked. Game recaps open the game page.
 - **My Parlays:** each parlay is its own ticket with live status, scores, player lines, odds, injury flags and payout. Tap a leg for the box score. **Edit** changes lines, stats, odds and stake; **Switch player** reopens a leg in its game; **Share** copies a link that adds the parlay for whoever opens it. **Delete** (with undo) or **Move to history** when you're done. History keeps each result and shows your record, net, and how often you beat the closing line.
-- **Money** (`#money`): real bets only. Running profit, a daily profit calendar, totals by sportsbook, sport and bet type, open risk, balances, and a monthly loss limit. Bets come from parlays marked **Place it**, bets typed in, or an imported CSV (columns are matched automatically and can be changed; importing the same file twice adds nothing). Saved in the browser only, so use **Move or back up my data** under Accounts. It saves parlays, bets and dashboards to one file that can be loaded at another web address.
+- **Money** (`#money`): real bets only. Running profit, a daily profit calendar, totals by sportsbook, sport and bet type, open risk, balances, and a monthly loss limit. Bets come from parlays marked **Place it**, bets typed in, or an imported CSV (columns are matched automatically and can be changed; importing the same file twice adds nothing). Saved in the browser only, so use **Move or back up my data** under My apps. It saves parlays, bets and dashboards to one file that can be loaded at another web address.
+  - **My apps:** people add the betting apps they use and see what works with each (send a parlay, copy a slip, track bets). It stores names only. `SEND` in `money.js` says how a parlay reaches each app.
   - There is no sportsbook account sync. That takes a paid service such as SharpSports plus a private server and user logins. Never add a sportsbook password field to this static site.
   - **Place it** opens spreads, moneylines and totals at DraftKings using the links in ESPN's odds. Props open the game. Other sportsbooks open their home page, with the legs copied.
 - **Copy a slip in** (Parlays): reads a bet slip from a screenshot (Tesseract, in the browser) or pasted text and matches each leg to a real player, team and game. The person checks the legs before adding. Partial-game bets, firsts and double-doubles are listed as not added. A slip with a leg missing can't be counted in Money.
@@ -79,6 +80,7 @@ The site was first called Parlay Analytics. The repo name, saved-data keys (`par
 - `assets/js/sports.js`: each sport's ESPN path and its prop list. Add a sport or prop here.
 - `assets/js/tabs.js`: the tab bar shared by both pages
 - `assets/js/slipin.js`: reads sportsbook slips into parlays
+- `assets/js/tour.js`: the first-visit intro. Edit the steps in `STEPS`
 - `assets/js/money.js`: the Money tab, the Place it form and CSV import
 - `assets/js/edge.js`: power ratings, rest spots, injury pricing, prop checks and the flags on game cards
 - `assets/js/search.js`: home, the question engine, and the answer, game, story and athlete pages. Add stat words in `STATS`, nicknames in `ALIAS`, example questions in `EX`.

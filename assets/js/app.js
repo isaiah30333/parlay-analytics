@@ -2990,7 +2990,7 @@
     const sport = curSport();
     const anyLive = Object.values(games).some((g) => g.state === "in");
     const tabOf = { game: "build", athlete: "teams" }[view] || view;
-    const html = view === "home" ? `<div class="hm-hero"><h1 class="h-page">Ask about any player, team or game</h1>${window.PATabs.searchBox("", true)}</div>`
+    const html = view === "home" ? `<div class="hm-hero"><h1 class="h-page">Ask about any player, team or game</h1>${window.PATabs.searchBox("", true)}<button type="button" class="hm-tour" data-tour-start>New here? Take the tour</button></div>`
       : view === "money" ? cash.head()
       : view === "ask" ? `<div class="hm-hero">${window.PATabs.searchBox(ext.ask.q, true)}</div>`
       : view === "game" || (view === "athlete" && /^#bout/.test(location.hash)) ? `<div class="ph-row"><span class="ph-logo"><img src="${esc(sport.logo)}" alt=""></span><a class="btn btn-ghost btn-sm" href="${hashFor("build")}">‹ All ${esc(sport.label)} ${esc(subTabs(sport)[0][1].toLowerCase())}</a>
@@ -3367,6 +3367,9 @@
 
   // ================================================================= start
   if (location.hash.startsWith("#p=")) { save(); history.replaceState(null, "", "#parlays"); }
+  const tour = window.PATour({ store, replace: (h) => { history.replaceState(null, "", h); show(); } });
   show();
   if (allLegs().length) refresh();
+  // first visit to the home page: not when someone opens a shared parlay or a link to a game
+  else if (view === "home" && !store.get("pa-money:v1")) tour.first();
 })();

@@ -536,7 +536,7 @@ window.PASearch = function (S) {
   }
 
   // ------------------------------------------------------------ game page
-  const game = { sk: "", li: 0, id: "", box: 0, tab: "", stat: "" };
+  const game = { sk: "", li: 0, id: "", box: 0, tab: "", stat: "", info: false };
   const gcache = {};
   let gTimer;
   const pathOf = (sk, li) => { const s = window.sportByKey(sk); return s.leagues ? s.leagues[li].path : s.path; };
@@ -642,6 +642,20 @@ window.PASearch = function (S) {
     soccer: [["Goal margin", (x) => x.rate], ["Goals a game", (x) => x.for], ["Goals allowed", (x) => x.against, 1]],
   };
   const ent = (t) => ({ sk: game.sk, li: game.li, path: pathOf(game.sk, game.li), kind: "team", id: t.id, name: t.name, short: t.name, abbr: t.abbr, img: t.logo });
+  // plain-words guide to the plus and minus signs, using this game's own numbers
+  function infoHTML(A, H, line, o) {
+    const pts = (n) => `${n} ${n === 1 ? "point" : "points"}`, row = (t, head, text) => `<li>${t ? `<img src="${esc(t.logo)}" alt="">` : ""}<span><b>${esc(head)}</b>${esc(text)}</span></li>`;
+    let rows = "";
+    if (line) {
+      const F = line < 0 ? H : A, D = F === H ? A : H, n = Math.abs(line), half = n % 1 !== 0, lo = Math.floor(n);
+      rows += row(F, `${F.abbr} -${n}`, `Minus means the favorite. A bet on the ${F.name} wins if they win by ${half ? `${lo + 1} or more` : `more than ${n}`}.${half ? "" : ` Win by exactly ${n} and you get your money back.`}`);
+      rows += row(D, `${D.abbr} +${n}`, `Plus means the underdog. A bet on the ${D.name} wins if they win the game${lo < 1 ? "" : half ? `, or lose by ${lo} or fewer` : `, or lose by less than ${n}`}.`);
+    } else rows += row(null, "Even", "Neither team is favored, so you're just picking the winner.");
+    const ml = [A, H].map((t) => ({ t, v: o?.ml?.[t.id] })).filter((x) => x.v != null), neg = ml.find((x) => x.v < 0), pos = ml.find((x) => x.v > 0);
+    if (neg) rows += row(neg.t, `${neg.t.abbr} ${neg.v} to win`, `A minus price is what you bet to win $100. Here you'd risk $${-neg.v}.`);
+    if (pos) rows += row(pos.t, `${pos.t.abbr} +${pos.v} to win`, `A plus price is what you win on a $100 bet. Here that's $${pos.v}.`);
+    return `<div class="our-guide" id="ourInfo"><ul>${rows}</ul><p><b>Our number</b> is how many points we think the favorite should win by, from how well each team plays, rest, home advantage and injuries. <b>DraftKings</b> is the line you can bet. If they're close, the line looks fair. If they're far apart, it's worth a closer look, but it isn't a sure thing.</p></div>`;
+  }
   function matchupHTML(d, g, ev, path, fam) {
     const f1 = (v) => String(+(+v).toFixed(1));   // points and spreads: one decimal, always
     const [A, H] = g.teams, T = E.table(path), ca = teamGames(ent(A), 0), ch = teamGames(ent(H), 0);
@@ -652,15 +666,17 @@ window.PASearch = function (S) {
     const o = g.odds, neutral = !!d.header.competitions[0].neutralSite, N = T && !inj.a.wait && !inj.h.wait && E.number(path, T, A, H, sa, sh, inj, neutral);
     const ta = T && T.by[A.id], th = T && T.by[H.id];
     // --- our number against the line
-    const line = o?.sp?.[H.id]?.line, fav = (m) => (Math.abs(m) < 0.25 ? "a pick'em" : `${m > 0 ? H.abbr : A.abbr} -${f1(Math.abs(m))}`);
+    const line = o?.sp?.[H.id]?.line, logo = (t) => `<img src="${esc(t.logo)}" alt="">`, fav = (m) => (Math.abs(m) < 0.25 ? `${logo(A)}${logo(H)}Even` : `${logo(m > 0 ? H : A)}${esc((m > 0 ? H : A).abbr)} -${f1(Math.abs(m))}`);
     let top = "";
     if (N) {
       const gap = line != null ? N.home + line : null;   // positive: the home side is getting the better of it
       const side = gap > 0 ? H : A, sideLine = gap > 0 ? line : -line;
       const read = gap == null ? "" : Math.abs(gap) < N.gap ? `That's ${f1(Math.abs(gap))} ${Math.abs(gap) === 1 ? "point" : "points"} apart, too close to call an edge.` : `That's ${f1(Math.abs(gap))} points apart, which leans ${side.abbr} ${fmtLine(sideLine)}. A gap this size can also mean the market knows something, so check the injuries below.`;
       top = `<div class="card our"><div class="our-nums"><span><em>Our number</em><b class="mono">${fav(N.home)}</b></span>${line != null ? `<span><em>DraftKings</em><b class="mono">${fav(-line)}</b></span>` : ""}</div>
+        <button type="button" class="link-btn our-info" data-ginfo aria-expanded="${!!game.info}" aria-controls="ourInfo">What does this mean?</button>
+        ${game.info ? infoHTML(A, H, line, o) : ""}
         ${read ? `<p>${esc(read)}</p>` : ""}
-        <ul class="our-parts">${N.parts.map(([k, v]) => `<li><span>${esc(k)}</span><b class="mono">${Math.abs(v) < 0.05 ? "0" : `${v > 0 ? H.abbr : A.abbr} +${f1(Math.abs(v))}`}</b></li>`).join("")}</ul></div>`;
+        <ul class="our-parts">${N.parts.map(([k, v]) => `<li><span>${esc(k)}</span><b class="mono">${Math.abs(v) < 0.05 ? "0" : `${logo(v > 0 ? H : A)}${esc((v > 0 ? H : A).abbr)} +${f1(Math.abs(v))}`}</b></li>`).join("")}</ul></div>`;
     }
     const pj = num0(d.predictor?.homeTeam?.gameProjection), fr = fam === "soccer" ? null : E.fair(o?.ml?.[H.id], o?.ml?.[A.id]);
     const ht = pj >= 50 ? H : A, hp = pj >= 50 ? pj : 100 - pj;
@@ -932,7 +948,8 @@ window.PASearch = function (S) {
   document.addEventListener("click", (ev) => {
     const t = ev.target;
     if (t.closest(".ask-drop a")) { clearTimeout(typed); closeDrops(); } else if (!t.closest("[data-ask-form]")) closeDrops();
-    const b = t.closest("[data-cmp],[data-gbox],[data-gtab],[data-gstat]");
+    const b = t.closest("[data-cmp],[data-gbox],[data-gtab],[data-gstat],[data-ginfo]");
+    if (b && "ginfo" in b.dataset) { game.info = !game.info; renderGame(); return $("[data-ginfo]")?.focus(); }
     if (b?.dataset.gtab) { game.tab = b.dataset.gtab; history.replaceState(null, "", gameHref(game.sk, game.li, game.id) + (game.tab === "matchup" ? "" : "/" + game.tab)); return renderGame(); }
     if (b && "gstat" in b.dataset) { game.stat = b.dataset.gstat; return renderGame(); }
     if (b?.dataset.cmp) { cmp.tab = b.dataset.cmp; return renderAsk(); }

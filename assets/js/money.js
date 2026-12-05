@@ -11,8 +11,10 @@ window.PAMoney = function (S) {
   const KEY = "pa-money:v1";
   const BOOKS = [
     ["DraftKings", "https://sportsbook.draftkings.com/"], ["FanDuel", "https://sportsbook.fanduel.com/"], ["BetMGM", "https://sports.betmgm.com/"], ["Caesars", "https://sportsbook.caesars.com/"],
-    ["Fanatics", "https://sportsbook.fanatics.com/"], ["bet365", "https://www.bet365.com/"], ["PrizePicks", "https://app.prizepicks.com/"], ["Underdog", "https://underdogfantasy.com/"], ["Other", ""],
+    ["BetRivers", "https://www.betrivers.com/"], ["Fanatics", "https://sportsbook.fanatics.com/"], ["bet365", "https://www.bet365.com/"], ["PrizePicks", "https://app.prizepicks.com/"], ["Underdog", "https://underdogfantasy.com/"], ["Other", ""],
   ];
+  // how a parlay gets from here to each app. Anything not listed: copy the legs and add them there
+  const SEND = { DraftKings: ["Tries to load all your picks", 2], FanDuel: ["Tries to load all your picks", 2], BetMGM: ["Opens one pick at a time", 1], BetRivers: ["Opens the game, then add your picks", 1] };
   const RES = { open: "Open", won: "Won", lost: "Lost", push: "Push", cashout: "Cashed out" };
   const cents = (n) => Math.round(n * 100) / 100;
   const usd = (n, d = 2) => "$" + Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -31,7 +33,7 @@ window.PAMoney = function (S) {
   let data = (() => {
     let d = {};
     try { d = JSON.parse(store.get(KEY)) || {}; } catch (_) {}
-    return { bets: (Array.isArray(d.bets) ? d.bets : []).map(clean).filter(Boolean), cash: (Array.isArray(d.cash) ? d.cash : []).filter((c) => c && isDay(c.at) && c.amt > 0 && /^(in|out)$/.test(c.kind)), limit: Number(d.limit) > 0 ? Number(d.limit) : 0 };
+    return { bets: (Array.isArray(d.bets) ? d.bets : []).map(clean).filter(Boolean), cash: (Array.isArray(d.cash) ? d.cash : []).filter((c) => c && isDay(c.at) && c.amt > 0 && /^(in|out)$/.test(c.kind)), limit: Number(d.limit) > 0 ? Number(d.limit) : 0, apps: (Array.isArray(d.apps) ? d.apps : []).filter((a) => BOOKS.some(([n]) => n === a)) };
   })();
   const save = () => store.set(KEY, JSON.stringify(data));
 
@@ -160,17 +162,23 @@ window.PAMoney = function (S) {
       ${every.length ? `<div id="mnRows">${betRows()}</div><p class="mn-file"><button type="button" class="link-btn" data-mn="export">Download all bets as a file</button></p>` : `<p class="muted pad center">No bets logged yet.</p>`}`;
   }
   function accounts() {
-    const every = all(), names = [...new Set([...BOOKS.map((b) => b[0]), ...every.map((b) => b.book), ...data.cash.map((c) => c.book)])];
-    return `<p class="muted mn-note">Sportsbooks don't let a site like this one sign in and read your bets. Import your bet history file instead, or mark parlays as placed. Never type a sportsbook password into a site like this.</p>
-      <div class="mn-books">${names.map((name) => {
-        const list = every.filter((b) => b.book === name), t = totals(list), cash = data.cash.filter((c) => c.book === name), dep = cash.reduce((s, c) => s + (c.kind === "in" ? c.amt : -c.amt), 0), url = BOOKS.find((b) => b[0] === name)?.[1];
-        return `<article class="card mn-book"><h3>${mark(name)}${esc(name)}</h3>${list.length || cash.length ? `<dl>${cash.length ? `<div><dt>Balance</dt><dd class="mono">${dep + t.net - t.risk < 0 ? "–" : ""}${usd(dep + t.net - t.risk)}</dd></div>` : ""}<div><dt>Profit</dt><dd class="mono ${cls(t.net)}">${net(t.net)}</dd></div><div><dt>Bets</dt><dd class="mono">${t.n}</dd></div></dl>` : `<p class="muted small">Nothing logged.</p>`}
-          <div class="mn-bkbtns">${url ? `<a class="link-btn" href="${url}" target="_blank" rel="noopener">Open ↗</a>` : ""}<button type="button" class="link-btn" data-mn="import" data-book="${esc(name)}">Import</button><button type="button" class="link-btn" data-mn="cash" data-book="${esc(name)}">Deposit or withdrawal</button></div></article>`;
-      }).join("")}</div>
+    const every = all(), used = [...every.map((b) => b.book), ...data.cash.map((c) => c.book)], names = [...new Set([...data.apps, ...used])], rest = BOOKS.map((b) => b[0]).filter((n) => n !== "Other" && !names.includes(n));
+    const how = (k, v, lvl) => `<li><span>${k}</span><b class="lv${lvl}">${v}</b></li>`;
+    return `<div class="mn-apps"><div class="an-hrow mn-first"><h2 class="an-h">My betting apps</h2><span class="muted">Add the apps you use. No passwords needed.</span></div>
+      ${names.length ? `<div class="mn-books">${names.map((name) => {
+        const list = every.filter((b) => b.book === name), t = totals(list), cash = data.cash.filter((c) => c.book === name), dep = cash.reduce((x, c) => x + (c.kind === "in" ? c.amt : -c.amt), 0), url = BOOKS.find((b) => b[0] === name)?.[1], send = SEND[name] || ["Copy your picks, then add them there", 1];
+        return `<article class="card mn-book"><h3>${mark(name)}<span>${esc(name)}</span>${data.apps.includes(name) && !used.includes(name) ? `<button type="button" class="link-btn" data-mn-app="${esc(name)}">Remove</button>` : ""}</h3>
+          <ul class="mn-how">${how("Send a parlay there", ...send)}${how("Copy a slip from it", "From a screenshot", 2)}${how("Track your bets", "Log them or import a file", 1)}</ul>
+          ${list.length || cash.length ? `<dl>${cash.length ? `<div><dt>Balance</dt><dd class="mono">${dep + t.net - t.risk < 0 ? "–" : ""}${usd(dep + t.net - t.risk)}</dd></div>` : ""}<div><dt>Profit</dt><dd class="mono ${cls(t.net)}">${net(t.net)}</dd></div><div><dt>Bets</dt><dd class="mono">${t.n}</dd></div></dl>` : ""}
+          <div class="mn-bkbtns"><button type="button" class="btn btn-sm" data-slip-in>Copy a slip in</button>${url ? `<a class="btn btn-ghost btn-sm" href="${url}" target="_blank" rel="noopener">Open app ↗</a>` : ""}</div>
+          <div class="mn-bkbtns"><button type="button" class="link-btn" data-mn="import" data-book="${esc(name)}">Import bets</button><button type="button" class="link-btn" data-mn="cash" data-book="${esc(name)}">Deposit or withdrawal</button></div></article>`;
+      }).join("")}</div>` : ""}
+      ${rest.length ? `<div class="mn-add">${rest.map((n) => `<button type="button" class="card" data-mn-app="${esc(n)}">${mark(n)}<b>${esc(n)}</b><span>+ Add</span></button>`).join("")}</div>` : ""}</div>
+      <p class="muted small mn-note">Adding an app doesn't log you in to it, and bets don't sync by themselves yet. Never type a sportsbook password into this site.</p>
       ${data.cash.length ? `<h2 class="an-h">Deposits and withdrawals</h2><div class="card mn-list">${[...data.cash].sort((a, b) => b.at.localeCompare(a.at)).map((c) => `<div class="mn-bet">${mark(c.book)}<span class="mn-what"><b>${c.kind === "in" ? "Deposit" : "Withdrawal"}</b><span>${esc(dayTxt(c.at))} · ${esc(c.book)}</span></span><span class="mn-amt"><b class="mono">${usd(c.amt)}</b></span><button type="button" class="link-btn danger-link" data-mn-uncash="${esc(c.id)}">Delete</button></div>`).join("")}</div>` : ""}
       <h2 class="an-h">Move or back up my data</h2><div class="card mn-move"><p>Your parlays, bets and dashboards are saved in this browser only. Save them to a file, then load that file on another device or web address.</p><div class="mn-btns"><button type="button" class="btn btn-sm" data-mn="backup">Save a file</button><label class="btn btn-ghost btn-sm si-file">Load a file<input type="file" id="mnRestore" accept=".json,application/json"></label></div></div>`;
   }
-  const TABS = [["overview", "Overview"], ["bets", "Bets"], ["accounts", "Accounts"]];
+  const TABS = [["overview", "Overview"], ["bets", "Bets"], ["accounts", "My apps"]];
   const render = () => { if (S.view() === "money") $("#moneyView").innerHTML = ui.tab === "bets" ? betsHTML() : ui.tab === "accounts" ? accounts() : overview(); };
   const head = () => `<div class="ph-row"><h1 class="h-page">Money</h1></div><div class="head-row"><div class="seg" role="tablist" aria-label="Money">${TABS.map(([k, l]) => `<button type="button" role="tab" data-mn-tab="${k}" aria-selected="${ui.tab === k}">${l}</button>`).join("")}</div></div>`;
   function route(h) { const m = h.match(/^#money(?:\/(bets|accounts))?$/); if (m) ui.tab = m[1] || "overview"; return !!m; }
@@ -190,7 +198,7 @@ window.PAMoney = function (S) {
   const fld = (l, inner, wide) => `<label class="fld ${wide ? "wide" : ""}"><span>${l}</span>${inner}</label>`;
   const bookSel = (v, name = "book") => { const o = [...new Set([...BOOKS.map((b) => b[0]), v].filter(Boolean))]; return `<select class="input" name="${name}">${o.map((b) => `<option ${b === v ? "selected" : ""}>${esc(b)}</option>`).join("")}</select>`; };
   const inp = (name, v, ph = "", extra = "") => `<input class="input" name="${name}" value="${esc(v ?? "")}" placeholder="${ph}" autocomplete="off" ${extra}>`;
-  const lastBook = () => store.get("pa-book") || "DraftKings";
+  const lastBook = () => store.get("pa-book") || data.apps[0] || "DraftKings";
   function betForm(b) {
     const types = ["Straight", "Parlay", "Player prop", "Same game parlay", "Teaser", "Futures"], sports = S.SPORTS.map((s) => s.label);
     const opts = (a, v) => [...new Set([...a, v].filter((x) => x != null && x !== ""))].map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("");
@@ -231,7 +239,7 @@ window.PAMoney = function (S) {
     const text = `${sl.legs.map((l) => `${S.slipTitle(l)} (${l.matchup || l.sportLabel}${l.odds != null ? `, ${fmtOdds(l.odds)}` : ""})`).join("\n")}`;
     form(p ? "Placed bet" : "Place this parlay", `<div class="wide mn-step"><b>1. Open it at your sportsbook</b>
         <ul class="mn-legs">${sl.legs.map((l) => { const k = S.dkLink(l); return `<li><span>${esc(S.slipTitle(l))}</span>${k ? `<a class="link-btn" href="${esc(k.url)}" target="_blank" rel="noopener">${k.exact ? "DraftKings" : "Game on DraftKings"} ↗</a>` : ""}</li>`; }).join("")}</ul>
-        <div class="mn-bkbtns">${all ? `<a class="btn btn-ghost btn-sm" href="${esc(all)}" target="_blank" rel="noopener">Try all ${exact.length} on DraftKings ↗</a>` : ""}<button type="button" class="link-btn" data-mn-copy>Copy the legs</button>${BOOKS.slice(1, 5).map(([n, u]) => `<a class="link-btn" href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join("")}</div></div>
+        <div class="mn-bkbtns">${all ? `<a class="btn btn-ghost btn-sm" href="${esc(all)}" target="_blank" rel="noopener">Try all ${exact.length} on DraftKings ↗</a>` : ""}<button type="button" class="link-btn" data-mn-copy>Copy the legs</button>${(data.apps.length ? BOOKS.filter(([n]) => data.apps.includes(n)) : BOOKS.slice(1, 5)).map(([n, u]) => `<a class="link-btn" href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join("")}</div></div>
       <div class="wide mn-step"><b>2. Log it once it's placed</b></div>
       ${fld("Sportsbook", bookSel(p?.book || lastBook()))}${fld("Date placed", inp("at", p?.at || ymdLocal(), "", `type="date" max="${ymdLocal()}"`))}${fld("Amount bet", inp("stake", sl.stake, "10", 'inputmode="decimal"'))}${fld("Odds you got", inp("odds", fmtOdds(p?.odds ?? c?.am), "+250"))}
       <label class="mn-check wide"><input type="checkbox" name="free" ${p?.free ? "checked" : ""}> Free or bonus bet</label>${p ? `<button type="button" class="link-btn danger-link wide" data-mn-unplace="${esc(sl.id)}">I didn't place this</button>` : ""}`, (v) => {
@@ -246,15 +254,17 @@ window.PAMoney = function (S) {
       Promise.all(sl.legs.map((l) => S.legLinks(l).catch(() => []))).then((all) => {
         if (!f.isConnected) return;
         const lis = f.querySelectorAll(".mn-legs li");
-        all.forEach((links, i) => {
+        const mine = (x) => data.apps.includes(x.name);
+        all.forEach((every, i) => {
+          const links = every.some(mine) ? every.filter(mine) : every;   // only the apps you use, when you've said which
           if (!links.length) return;
-          if (links.some((x) => x.book === "draftkings")) lis[i].querySelector(":scope > a")?.remove();   // a link to the bet beats a link to the game
+          if (every.some((x) => x.book === "draftkings")) lis[i].querySelector(":scope > a")?.remove();   // a link to the bet beats a link to the game
           lis[i].insertAdjacentHTML("beforeend", `<span class="mn-more">${links.slice(0, 5).map((x) => `<a class="link-btn" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)} ${fmtOdds(x.price)} ↗</a>`).join("")}</span>`);
         });
         const box = f.querySelector(".mn-bkbtns"), one = (book, join) => { const u = all.map((l) => l.find((x) => x.book === book)?.url); return u.every(Boolean) ? join(u) : ""; };
         const dk = one("draftkings", S.draftkingsAll), fd = one("fanduel", S.fanduelAll), btn = (u, n) => `<a class="btn btn-ghost btn-sm" href="${esc(u)}" target="_blank" rel="noopener">Try all ${all.length} on ${n} ↗</a>`;
         if (dk) box.querySelector("a.btn")?.remove();
-        box.insertAdjacentHTML("afterbegin", (fd ? btn(fd, "FanDuel") : "") + (dk ? btn(dk, "DraftKings") : ""));
+        box.insertAdjacentHTML("afterbegin", [["FanDuel", fd], ["DraftKings", dk]].filter(([n, u], _, L) => u && (data.apps.includes(n) || !L.some(([m, v]) => v && data.apps.includes(m)))).map(([n, u]) => btn(u, n)).join(""));
       });
       f.querySelector("[data-mn-copy]").onclick = () => navigator.clipboard.writeText(text).then(() => toast("Legs copied"), () => prompt("Copy these legs:", text)); });
   }
@@ -401,6 +411,7 @@ window.PAMoney = function (S) {
     if (d.mnTab) return nav(d.mnTab === "overview" ? "#money" : "#money/" + d.mnTab);
     if (d.mnSpan) { ui.span = d.mnSpan; return render(); }
     if (d.mnCal) { const [y, m] = ui.cal.split("-").map(Number); ui.cal = ymdLocal(new Date(y, m - 1 + +d.mnCal, 15)).slice(0, 7); return render(); }
+    if (d.mnApp) { const on = data.apps.includes(d.mnApp); data.apps = on ? data.apps.filter((a) => a !== d.mnApp) : [...data.apps, d.mnApp]; save(); render(); return toast(`${d.mnApp} ${on ? "removed" : "added"}`); }
     if (d.mnEdit) return betForm(data.bets.find((b) => b.id === d.mnEdit));
     if (d.mnDel || d.mnUncash) {
       const k = d.mnDel ? "bets" : "cash", i = data[k].findIndex((x) => x.id === (d.mnDel || d.mnUncash)), [x] = data[k].splice(i, 1);
