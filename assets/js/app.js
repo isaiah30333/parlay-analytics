@@ -1,5 +1,5 @@
 /* =====================================================================
-   PARLAY ANALYTICS — build parlays like a sportsbook, research each sport, track legs live.
+   BETTORSDATA — build parlays like a sportsbook, research each sport, track legs live.
    Data: ESPN's public site API, called from the browser.
    Never add headers or a `cache` option to fetch: that triggers a CORS
    preflight that ESPN rejects. A throwaway "pa=" query param keeps data fresh
@@ -3007,7 +3007,7 @@
     headHTML = html;
     const el = $("#pageHead");
     el.innerHTML = html;
-    document.title = view === "home" ? "Parlay Analytics" : `${view === "track" ? "My Parlays" : view === "money" ? "Money" : view === "ask" ? ext.ask.q || "Search" : view === "story" ? "Story" : sport.label} · Parlay Analytics`;
+    document.title = view === "home" ? "BettorsData" : `${view === "track" ? "My Parlays" : view === "money" ? "Money" : view === "ask" ? ext.ask.q || "Search" : view === "story" ? "Story" : sport.label} · BettorsData`;
     const on = el.querySelector('.seg [aria-selected="true"]');
     if (on) on.parentNode.scrollLeft = on.offsetLeft - 40;
   }

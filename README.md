@@ -1,8 +1,8 @@
-# Parlay Analytics
+# BettorsData
 
 Build a parlay the way you would on a sportsbook, then track every leg on one screen: live score and clock, plus the player's box score, minutes, and whether they're on the floor. It doesn't place bets.
 
-Live site: https://isaiah30333.github.io/parlay-analytics/
+Live site: https://bettorsdata.com
 
 ## Sports
 
@@ -57,6 +57,8 @@ One tab bar runs across every page: **Home**, **Parlays**, one tab per sport, an
 - **Injury points** are estimates from scoring and minutes (NBA) or role (NFL), times the chance he sits, times how much of the season he has played.
 - **Prop checks:** volume (minutes, targets, carries, ice time), what the opponent allows, pace, blowout risk or game script, results with a key teammate out, recent form, what the price implies after removing the book's cut, and line movement.
 - **Not free anywhere, so not shown:** public betting percentages, other sportsbooks' prices, EPA, expected goals and positional matchups.
+
+The site was first called Parlay Analytics. The repo name, saved-data keys (`parlay-analytics:v2`, `pa-*`) and the backup file marker still use it. Don't rename those: it would lose people's saved data.
 
 ## Files
 

@@ -3,9 +3,9 @@
    site.js reads this to build the header, footer, colors and fonts.
    ===================================================================== */
 window.SITE = {
-  name: "Parlay Analytics",
+  name: "BettorsData",
   tagline: "Every leg, one screen",
-  monogram: "PA",
+  monogram: "BD",
 
   email: "",
   linkedin: "",
