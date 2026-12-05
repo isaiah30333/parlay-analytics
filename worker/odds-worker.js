@@ -38,9 +38,10 @@
    POST /tail  {id, on}                          tail a posted parlay (it's copied in the browser; this counts it)
    POST /posts/delete  {id}                      take your post down
    POST /like  {id, on}                          like or unlike a post
-   GET  /comments?post=<id>                      a post's comments
-   POST /comments  {post, body}                  comment on a post
-   POST /comments/delete  {id}                   delete your comment, or any comment on your post
+   GET  /comments?post=<id>                      a post's comments and replies, with likes
+   POST /comments  {post, body, parent}          comment on a post, or reply to a comment (parent)
+   POST /comments/like  {id, on}                 like or unlike a comment
+   POST /comments/delete  {id}                   delete your comment, or any comment on your post (its replies go too)
    POST /follow  {username, on}                  follow or unfollow someone
    POST /report  {post | comment, reason}        flag something for review
                                                  (SELECT * FROM reports ORDER BY at DESC)
@@ -139,6 +140,7 @@ const SCHEMA = [
      first_start INTEGER, last_start INTEGER, stake REAL, result TEXT, mult REAL, week TEXT, settled_at INTEGER, checked_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS ranks_week ON ranks(week, user_id)`,
   `CREATE INDEX IF NOT EXISTS ranks_open ON ranks(result, last_start)`,
+  `CREATE TABLE IF NOT EXISTS comment_likes (comment_id TEXT NOT NULL, user_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (comment_id, user_id))`,
   `CREATE TABLE IF NOT EXISTS tails (post_id TEXT NOT NULL, user_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (post_id, user_id))`,
   // account activity for the admin page: signup, signin, signout, delete (a deleted account's own rows go with it)
   `CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, user_id TEXT)`,
@@ -148,6 +150,7 @@ const SCHEMA = [
 // columns added after a table was first made: each runs once, and "duplicate column" means it already ran
 const COLUMNS = [
   ["ALTER TABLE posts ADD COLUMN topic TEXT", "CREATE INDEX IF NOT EXISTS posts_topic ON posts(topic COLLATE NOCASE, at)"],
+  ["ALTER TABLE comments ADD COLUMN parent_id TEXT"],   // a reply: the comment it answers
 ];
 const FEEDBACK_KINDS = new Set(["idea", "bug", "other"]);
 let schemaReady = null;
@@ -300,6 +303,9 @@ async function account(req, env, url, send) {
       env.DB.prepare("UPDATE feedback SET user_id = NULL, username = NULL WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM likes WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)").bind(me.id, me.id),
       env.DB.prepare("DELETE FROM tails WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)").bind(me.id, me.id),
+      env.DB.prepare(`DELETE FROM comment_likes WHERE user_id = ? OR comment_id IN (SELECT id FROM comments WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)
+        OR parent_id IN (SELECT id FROM comments WHERE user_id = ?))`).bind(me.id, me.id, me.id, me.id),
+      env.DB.prepare("DELETE FROM comments WHERE parent_id IN (SELECT id FROM comments WHERE user_id = ?)").bind(me.id),
       env.DB.prepare("DELETE FROM comments WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)").bind(me.id, me.id),
       env.DB.prepare("DELETE FROM posts WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM follows WHERE follower_id = ? OR followee_id = ?").bind(me.id, me.id),
@@ -344,7 +350,7 @@ async function account(req, env, url, send) {
   return send({ error: "Not found" }, 404);
 }
 // ===================================================================== social
-const SOCIAL_WRITES = new Set(["/posts", "/posts/delete", "/like", "/tail", "/comments", "/comments/delete", "/follow", "/report"]);
+const SOCIAL_WRITES = new Set(["/posts", "/posts/delete", "/like", "/tail", "/comments", "/comments/like", "/comments/delete", "/follow", "/report"]);
 const MAX_POST = 2000;
 // a topic is a short label like "Broncos vs Chiefs" or "Follow my parlay"
 const cleanTopic = (t) => String(t || "").replace(/[\u0000-\u001f#]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
@@ -421,9 +427,10 @@ async function social(req, env, url, send, me) {
       mine: mine[0] ? { n: mine[0].n, wins: mine[0].wins || 0, losses: mine[0].losses || 0, roi: mine[0].n ? roi(mine[0]) : null, cash: mine[0].staked ? Math.round(mine[0].cash * 100) / 100 : null, pending: mine[0].pending } : null });
   }
   if (path === "/comments" && req.method === "GET") {
-    const { results } = await env.DB.prepare(`SELECT c.id, c.at, c.body, u.username, c.user_id = ? AS mine, p.user_id = ? AS on_mine
-      FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id WHERE c.post_id = ? ORDER BY c.at LIMIT 200`).bind(my, my, url.searchParams.get("post") || "").all();
-    return send({ comments: results.map((c) => ({ id: c.id, at: c.at, body: c.body, username: c.username, canDelete: !!(c.mine || c.on_mine) })) });
+    const { results } = await env.DB.prepare(`SELECT c.id, c.at, c.body, c.parent_id, u.username, c.user_id = ? AS mine, p.user_id = ? AS on_mine,
+        (SELECT count(*) FROM comment_likes k WHERE k.comment_id = c.id) AS likes, EXISTS(SELECT 1 FROM comment_likes k WHERE k.comment_id = c.id AND k.user_id = ?) AS liked
+      FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id WHERE c.post_id = ? ORDER BY c.at LIMIT 300`).bind(my, my, my, url.searchParams.get("post") || "").all();
+    return send({ comments: results.map((c) => ({ id: c.id, at: c.at, body: c.body, parent: c.parent_id || null, username: c.username, likes: c.likes, liked: !!c.liked, canDelete: !!(c.mine || c.on_mine) })) });
   }
 
   if (path === "/posts") {
@@ -451,7 +458,8 @@ async function social(req, env, url, send, me) {
     const p = await env.DB.prepare("SELECT user_id FROM posts WHERE id = ?").bind(String(b.id || "")).first();
     if (!p || p.user_id !== me.id) return send({ error: "That isn't your post." }, 403);
     await env.DB.batch([
-      env.DB.prepare("DELETE FROM likes WHERE post_id = ?").bind(b.id), env.DB.prepare("DELETE FROM comments WHERE post_id = ?").bind(b.id),
+      env.DB.prepare("DELETE FROM likes WHERE post_id = ?").bind(b.id),
+      env.DB.prepare("DELETE FROM comment_likes WHERE comment_id IN (SELECT id FROM comments WHERE post_id = ?)").bind(b.id), env.DB.prepare("DELETE FROM comments WHERE post_id = ?").bind(b.id),
       env.DB.prepare("DELETE FROM tails WHERE post_id = ?").bind(b.id), env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(b.id),
       // a ranked parlay's result still counts once its first game has started
       env.DB.prepare("DELETE FROM ranks WHERE post_id = ? AND (price IS NULL OR first_start > ?)").bind(b.id, now),
@@ -477,16 +485,34 @@ async function social(req, env, url, send, me) {
     if (!body) return send({ error: "Write something first." }, 400);
     if (body.length > 500) return send({ error: "Keep comments under 500 characters." }, 400);
     if (!(await env.DB.prepare("SELECT 1 FROM posts WHERE id = ?").bind(id).first())) return send({ error: "That post is gone." }, 404);
+    // replies are one level deep, like Facebook: a reply to a reply joins the same thread
+    let parent = null;
+    if (b.parent) {
+      const pc = await env.DB.prepare("SELECT id, parent_id FROM comments WHERE id = ? AND post_id = ?").bind(String(b.parent), id).first();
+      if (!pc) return send({ error: "That comment is gone." }, 404);
+      parent = pc.parent_id || pc.id;
+    }
     if (await tooMany(env, "SELECT count(*) n FROM comments WHERE user_id = ? AND at > ?", [me.id, now - 36e5], 30)) return send({ error: "That's a lot of comments for one hour. Try again later." }, 429);
     const cid = uid12();
-    await env.DB.prepare("INSERT INTO comments (id, post_id, user_id, at, body) VALUES (?, ?, ?, ?, ?)").bind(cid, id, me.id, now, body).run();
-    return send({ comment: { id: cid, at: now, body, username: me.username, canDelete: true } });
+    await env.DB.prepare("INSERT INTO comments (id, post_id, user_id, at, body, parent_id) VALUES (?, ?, ?, ?, ?, ?)").bind(cid, id, me.id, now, body, parent).run();
+    return send({ comment: { id: cid, at: now, body, parent, username: me.username, likes: 0, liked: false, canDelete: true } });
+  }
+  if (path === "/comments/like") {
+    const id = String(b.id || "");
+    if (!(await env.DB.prepare("SELECT 1 FROM comments WHERE id = ?").bind(id).first())) return send({ error: "That comment is gone." }, 404);
+    await env.DB.prepare(b.on ? "INSERT OR IGNORE INTO comment_likes (comment_id, user_id, at) VALUES (?, ?, ?)" : "DELETE FROM comment_likes WHERE comment_id = ? AND user_id = ? AND ? > 0").bind(id, me.id, now).run();
+    const n = await env.DB.prepare("SELECT count(*) n FROM comment_likes WHERE comment_id = ?").bind(id).first();
+    return send({ likes: n.n, liked: !!b.on });
   }
   if (path === "/comments/delete") {
     const c = await env.DB.prepare("SELECT c.user_id, p.user_id AS owner FROM comments c JOIN posts p ON p.id = c.post_id WHERE c.id = ?").bind(String(b.id || "")).first();
     if (!c || (c.user_id !== me.id && c.owner !== me.id)) return send({ error: "You can't delete that comment." }, 403);
-    await env.DB.prepare("DELETE FROM comments WHERE id = ?").bind(b.id).run();
-    return send({ ok: true });
+    const gone = await env.DB.prepare("SELECT count(*) n FROM comments WHERE id = ? OR parent_id = ?").bind(b.id, b.id).first();
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM comment_likes WHERE comment_id IN (SELECT id FROM comments WHERE id = ? OR parent_id = ?)").bind(b.id, b.id),
+      env.DB.prepare("DELETE FROM comments WHERE id = ? OR parent_id = ?").bind(b.id, b.id),
+    ]);
+    return send({ ok: true, removed: gone.n });
   }
   if (path === "/follow") {
     const t = await env.DB.prepare("SELECT id FROM users WHERE username = ? AND adult_at IS NOT NULL").bind(String(b.username || "")).first();

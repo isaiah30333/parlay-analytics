@@ -142,12 +142,29 @@ window.PASocial = function (S) {
         <button type="button" class="so-act ${p.liked ? "on" : ""}" data-so-like="${esc(p.id)}" aria-pressed="${p.liked}" aria-label="${p.liked ? "Unlike" : "Like"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>${p.likes || ""}</span></button>
         <button type="button" class="so-act" data-so-comments="${esc(p.id)}" aria-expanded="${open}" aria-label="Comments"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4 3.5V17H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg><span>${p.comments || ""}</span></button>
         <span class="so-spacer"></span>${p.tails ? `<span class="muted small">${p.tails} tailing</span>` : ""}${p.mine || !hasSlip ? "" : `<button type="button" class="btn btn-sm ${p.tailed ? "btn-ghost" : ""}" data-so-copy="${esc(p.id)}" title="Copy this parlay to My Parlays">${p.tailed ? "Tailed ✓" : "Tail"}</button>`}</footer>
-      ${open ? `<div class="so-cms">${!cm || cm.loading ? `<p class="muted small">Loading comments…</p>` : cm.err ? `<p class="muted small">${esc(cm.err)}</p>`
-        : `${cm.list.length ? `<ul>${cm.list.map((c) => `<li><a href="#u/${esc(c.username)}">${avatar(c.username, "so-av-sm")}</a><div><p><a class="so-cname" href="#u/${esc(c.username)}">${esc(c.username)}</a> <span class="muted small">${ago(c.at)}</span></p><p class="so-cbody">${esc(c.body)}</p></div>
-            <span class="so-cact">${c.canDelete ? `<button type="button" class="link-btn danger-link" data-so-cdel="${esc(c.id)}" data-post-id="${esc(p.id)}">Delete</button>` : u ? `<button type="button" class="link-btn" data-so-creport="${esc(c.id)}">Report</button>` : ""}</span></li>`).join("")}</ul>` : `<p class="muted small">No comments yet.</p>`}
-          ${u ? `<form class="so-cform" data-so-cform="${esc(p.id)}"><input class="input" name="body" maxlength="500" placeholder="Add a comment" autocomplete="off" aria-label="Add a comment"><button type="submit" class="btn btn-sm">Post</button></form>`
-            : `<p class="small"><button type="button" class="link-btn" data-acct="signin">Sign in</button> to comment.</p>`}`}</div>` : ""}
+      ${open ? commentsHTML(p) : ""}
     </article>`;
+  }
+
+  // ------------------------------------------------------------ comments: likes, and replies one level deep (like Facebook)
+  function commentsHTML(p) {
+    const cm = ui.comments[p.id], u = me(), pid = esc(p.id);
+    if (!cm || cm.loading) return `<div class="so-cms"><p class="muted small">Loading comments…</p></div>`;
+    if (cm.err) return `<div class="so-cms"><p class="muted small">${esc(cm.err)}</p></div>`;
+    const kids = (id) => cm.list.filter((c) => c.parent === id);
+    const one = (c, reply) => `<li class="${reply ? "so-reply" : ""}"><a href="#u/${esc(c.username)}">${avatar(c.username, "so-av-sm")}</a><div class="so-cmain">
+        <div class="so-cbubble"><a class="so-cname" href="#u/${esc(c.username)}">${esc(c.username)}</a><p class="so-cbody">${esc(c.body)}</p>
+          ${c.likes ? `<span class="so-clikes" aria-label="${c.likes} like${c.likes === 1 ? "" : "s"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>${c.likes}</span>` : ""}</div>
+        <div class="so-cbar"><span class="muted">${ago(c.at)}</span>
+          <button type="button" class="so-cbtn ${c.liked ? "on" : ""}" data-so-clike="${esc(c.id)}" data-post-id="${pid}" aria-pressed="${c.liked}">${c.liked ? "Liked" : "Like"}</button>
+          <button type="button" class="so-cbtn" data-so-reply="${esc(c.parent || c.id)}" data-post-id="${pid}" data-to="${esc(c.username)}">Reply</button>
+          ${c.canDelete ? `<button type="button" class="so-cbtn danger-link" data-so-cdel="${esc(c.id)}" data-post-id="${pid}">Delete</button>` : u ? `<button type="button" class="so-cbtn" data-so-creport="${esc(c.id)}">Report</button>` : ""}</div>
+        ${reply ? "" : `${kids(c.id).length ? `<ul class="so-replies">${kids(c.id).map((k) => one(k, true)).join("")}</ul>` : ""}
+          ${u && ui.replyTo?.id === c.id ? `<form class="so-cform so-rform" data-so-cform="${pid}" data-parent="${esc(c.id)}"><input class="input" name="body" maxlength="500" value="${ui.replyTo.to && ui.replyTo.to !== u.username ? "@" + esc(ui.replyTo.to) + " " : ""}" placeholder="Write a reply" autocomplete="off" aria-label="Write a reply"><button type="submit" class="btn btn-sm">Reply</button><button type="button" class="link-btn" data-so-unreply>Cancel</button></form>` : ""}`}</div></li>`;
+    const tops = cm.list.filter((c) => !c.parent || !cm.list.some((x) => x.id === c.parent));
+    return `<div class="so-cms">${tops.length ? `<ul>${tops.map((c) => one(c, false)).join("")}</ul>` : `<p class="muted small">No comments yet.</p>`}
+      ${u ? `<form class="so-cform" data-so-cform="${pid}"><input class="input" name="body" maxlength="500" placeholder="Add a comment" autocomplete="off" aria-label="Add a comment"><button type="submit" class="btn btn-sm">Post</button></form>`
+        : `<p class="small"><button type="button" class="link-btn" data-acct="signin">Sign in</button> to comment, like and reply.</p>`}</div>`;
   }
 
   // ------------------------------------------------------------ leaderboard
@@ -256,19 +273,39 @@ window.PASocial = function (S) {
     $(`[data-so-cform="${id}"] input`)?.focus();
   }
   async function addComment(id, f) {
-    const body = f.body.value.trim();
+    const body = f.body.value.trim(), parent = f.dataset.parent || null;
     if (!body || !signedIn()) return;
     f.querySelector("button").disabled = true;
     try {
-      const { comment } = await api("/comments", { post: id, body });
-      ui.comments[id].list.push(comment); update(id, (x) => { x.comments++; });
-      $(`[data-so-cform="${id}"] input`)?.focus();
+      const { comment } = await api("/comments", { post: id, body, parent });
+      ui.comments[id].list.push(comment); if (parent) ui.replyTo = null;
+      update(id, (x) => { x.comments++; });
+      $(`[data-so-cform="${id}"]:not([data-parent]) input`)?.focus();
     } catch (e) { toast(e.message); f.querySelector("button").disabled = false; }
   }
   async function delComment(cid, pid) {
-    if (!confirm("Delete this comment?")) return;
-    try { await api("/comments/delete", { id: cid }); ui.comments[pid].list = ui.comments[pid].list.filter((c) => c.id !== cid); update(pid, (x) => { x.comments--; }); toast("Comment deleted"); }
-    catch (e) { toast(e.message); }
+    const list = ui.comments[pid].list, n = list.filter((c) => c.id === cid || c.parent === cid).length;
+    if (!confirm(n > 1 ? `Delete this comment and its ${n - 1} ${n === 2 ? "reply" : "replies"}?` : "Delete this comment?")) return;
+    try {
+      const r = await api("/comments/delete", { id: cid });
+      ui.comments[pid].list = list.filter((c) => c.id !== cid && c.parent !== cid);
+      update(pid, (x) => { x.comments -= r.removed || n; }); toast("Comment deleted");
+    } catch (e) { toast(e.message); }
+  }
+  async function likeComment(cid, pid) {
+    if (!signedIn()) return;
+    const c = ui.comments[pid]?.list.find((x) => x.id === cid);
+    if (!c) return;
+    const want = !c.liked, set = (on, n) => { c.liked = on; c.likes = n; draw(); };
+    set(want, c.likes + (want ? 1 : -1));
+    try { const r = await api("/comments/like", { id: cid, on: want }); set(r.liked, r.likes); }
+    catch (e) { set(!want, c.likes + (want ? -1 : 1)); toast(e.message); }
+  }
+  function startReply(id, pid, to) {
+    if (!signedIn()) return;
+    ui.replyTo = { id, to }; draw();
+    const i = $(`[data-so-cform="${pid}"][data-parent="${id}"] input`);
+    if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
   }
   // follow straight from a post (Worldwide feed, or the suggestions on Following)
   async function followFrom(name) {
@@ -359,7 +396,7 @@ window.PASocial = function (S) {
     if (bd) { ui.board = bd.dataset.soBoard; return draw(); }
     const wk = e.target.closest("[data-so-week]");
     if (wk && ui.thisWeek) { const cur = ui.week || ui.thisWeek, next = addDays(cur, +wk.dataset.soWeek); ui.week = next >= ui.thisWeek ? "" : next; return draw(); }
-    const t = e.target.closest("[data-so-like],[data-so-comments],[data-so-copy],[data-so-menu],[data-so-del],[data-so-report],[data-so-cdel],[data-so-creport],[data-so-follow],[data-so-pfollow],[data-so-more]");
+    const t = e.target.closest("[data-so-like],[data-so-comments],[data-so-copy],[data-so-menu],[data-so-del],[data-so-report],[data-so-cdel],[data-so-creport],[data-so-clike],[data-so-reply],[data-so-unreply],[data-so-follow],[data-so-pfollow],[data-so-more]");
     if (!t) { if (ui.menu && !e.target.closest(".so-menu")) { ui.menu = ""; draw(); } return; }
     const d = t.dataset;
     if (d.soMenu) { ui.menu = ui.menu === d.soMenu ? "" : d.soMenu; return draw(); }
@@ -370,6 +407,9 @@ window.PASocial = function (S) {
     if (d.soDel) return takeDown(d.soDel);
     if (d.soReport) { draw(); return report({ post: d.soReport }); }
     if (d.soCdel) return delComment(d.soCdel, d.postId);
+    if (d.soClike) return likeComment(d.soClike, d.postId);
+    if (d.soReply) return startReply(d.soReply, d.postId, d.to);
+    if ("soUnreply" in d) { ui.replyTo = null; return draw(); }
     if (d.soCreport) return report({ comment: d.soCreport });
     if (d.soFollow) return follow(d.soFollow);
     if (d.soPfollow) return followFrom(d.soPfollow);

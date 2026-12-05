@@ -1266,7 +1266,21 @@ span.ph-new { display: flex; gap: 8px; }
 .so-menu button:hover { background: var(--bg-subtle); }
 .so-cms { border-top: 1px solid var(--border); padding-top: 10px; display: grid; gap: 10px; }
 .so-cms ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.so-cms li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; }
+.so-cms li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; }
+.so-cmain { min-width: 0; display: grid; gap: 3px; }
+.so-cbubble { position: relative; justify-self: start; max-width: calc(100% - 12px); min-width: 0; padding: 7px 12px 8px; border-radius: 16px; background: var(--bg-subtle); }
+.so-cbubble .so-cname { font-size: .86rem; }
+.so-cbubble .so-cbody { font-size: .94rem; }
+.so-clikes { position: absolute; right: -8px; bottom: -10px; display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px 1px 4px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: .74rem; color: var(--text-muted); }
+.so-clikes svg { width: 13px; height: 13px; fill: #e5484d; }
+.so-cbar { display: flex; align-items: center; gap: 12px; padding-left: 12px; font-size: .78rem; }
+.so-cbtn { padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-weight: 700; cursor: pointer; }
+.so-cbtn:hover { text-decoration: underline; color: var(--text); }
+.so-cbtn.on { color: #e5484d; }
+.so-cms .so-replies { margin-top: 8px; gap: 8px; }
+.so-rform { margin-top: 6px; align-items: center; flex-wrap: wrap; }
+.so-rform .input { flex: 1 1 160px; }
 .so-cms li p { margin: 0; }
 .so-cname { font-weight: 600; color: var(--text); }
 .so-cbody { white-space: pre-wrap; overflow-wrap: anywhere; }
