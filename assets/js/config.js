@@ -19,8 +19,8 @@ window.SITE = {
     radius: "12px",
     defaultMode: "system"
   },
-  heroImage: "assets/img/denver-skyline.jpg",
-  heroCredit: { text: "Photo: Ryan De Hamer / Unsplash", url: "https://unsplash.com/photos/A4RpHR83luM" },
+  heroImage: "assets/img/court-sunset.jpg",
+  heroCredit: { text: "Photo: Matteo Paganelli", url: "https://commons.wikimedia.org/wiki/File:Outdoor_basketball_with_sunset_(Unsplash).jpg" },
 
   fonts: { heading: "Inter Tight", body: "Inter", mono: "JetBrains Mono" },
 

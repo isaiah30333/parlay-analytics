@@ -32,7 +32,7 @@
   top: calc(-1 * clamp(40px, 7vw, 72px)); bottom: 0; left: 50%; right: auto;
   width: 100vw; aspect-ratio: auto; transform: translateX(-50%);
   border-radius: 0; filter: none; opacity: 1;
-  background: var(--hero-scrim), var(--hero-img) center 84% / cover no-repeat;
+  background: var(--hero-scrim), var(--hero-img) center 52% / cover no-repeat;
 }
 :root.has-hero-img .page-head { color: #fff; padding-bottom: calc(36px + var(--sheet-lift)); margin-bottom: 0; }
 :root.has-hero-img .page-head .eyebrow { color: #E8C36A; }
