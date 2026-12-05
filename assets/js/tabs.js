@@ -50,6 +50,12 @@
     if (on && key !== last) bar.scrollTo({ left: on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2, behavior: last ? "smooth" : "auto" });
     last = key;
   }
+  // Privacy and Terms in the footer (site.js draws the footer first)
+  function footLinks() {
+    const f = document.querySelector("#site-footer .footer-links");
+    if (f && !f.querySelector(".legal-foot")) f.insertAdjacentHTML("beforeend", '<a class="legal-foot" href="privacy.html">Privacy</a><a class="legal-foot" href="terms.html">Terms</a>');
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", footLinks); else footLinks();
   window.PATabs = { set, searchBox };
   if (onDash) document.addEventListener("submit", (e) => {
     if (!e.target.matches("[data-ask-form]")) return;

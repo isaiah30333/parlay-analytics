@@ -1201,3 +1201,12 @@ span.ph-new { display: flex; gap: 8px; }
 .fb-kinds { justify-self: start; max-width: 100%; overflow-x: auto; }
 .fb-kinds button { white-space: nowrap; }
 .fb-done h2 { margin: 0; }
+
+/* ---------- privacy and terms pages ---------- */
+.legal { max-width: 720px; padding: 8px 0 24px; line-height: 1.65; }
+.legal h2 { margin: 28px 0 8px; font-size: 1.2rem; }
+.legal p, .legal ul { margin: 0 0 12px; color: var(--text); }
+.legal ul { padding-left: 1.2em; } .legal li { margin-bottom: 6px; }
+.legal a { color: var(--accent); }
+.legal-links { margin-top: 28px !important; color: var(--text-muted) !important; }
+.footer-links .legal-foot { color: inherit; }
