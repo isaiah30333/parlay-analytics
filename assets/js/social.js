@@ -248,8 +248,47 @@ window.PASocial = function (S) {
     const ck = [key(), me()?.username || "", ui.mode === "user" && !!ui.profiles[ui.user]?.isMe, ...attachable().map((sl) => sl.id)].join("|"), box = el.querySelector(".so-feed");
     if (box && el.dataset.ck === ck) { box.innerHTML = feed; return; }
     el.dataset.ck = ck;
-    el.innerHTML = composer() + `<div class="so-feed">${feed}</div>`;
+    el.innerHTML = findHTML() + composer() + `<div class="so-feed">${feed}</div>`;
   }
+
+  // ------------------------------------------------------------ find people by username
+  // drawn with the post box (once per view), so typing is never wiped; results are filled in place
+  const findHTML = () => (ui.mode === "all" || ui.mode === "following" ? `<div class="so-find card" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input class="input" type="search" data-so-find placeholder="Find people by username" aria-label="Find people by username" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+      <ul class="so-find-res" hidden></ul></div>` : "");
+  let findT = 0, findN = 0;
+  function findPeople(inp) {
+    const q = inp.value.trim().replace(/^@/, ""), box = inp.parentElement.querySelector(".so-find-res"), n = ++findN;
+    clearTimeout(findT);
+    if (!q) { box.hidden = true; box.innerHTML = ""; return; }
+    const ok = /^[A-Za-z0-9_]{1,20}$/.test(q);
+    const go = ok ? `<li class="so-find-go"><a href="#u/${esc(q)}">Open <b>@${esc(q)}</b>'s profile</a></li>` : "";
+    if (!ok) { box.hidden = false; box.innerHTML = `<li class="muted small so-find-none">Usernames are letters, numbers and underscores.</li>`; return; }
+    box.hidden = false;
+    if (!box.innerHTML) box.innerHTML = `<li class="muted small so-find-none">Searching…</li>`;
+    findT = setTimeout(async () => {
+      let users = null;
+      try { users = (await api("/users?q=" + encodeURIComponent(q))).users; } catch (_) {}
+      if (n !== findN) return;
+      box.innerHTML = users == null ? go
+        : (users.length ? users.map((u) => `<li><a class="so-who" href="#u/${esc(u.username)}">${avatar(u.username, "so-av-sm")}<b>${esc(u.username)}</b></a>
+            <span class="muted small">${u.followers} follower${u.followers === 1 ? "" : "s"}</span>
+            ${u.isMe ? `<span class="muted small">You</span>` : u.iFollow || (ui.followedNow || []).includes(u.username) ? `<span class="muted small">Following</span>` : `<button type="button" class="btn btn-sm" data-so-pfollow="${esc(u.username)}">Follow</button>`}</li>`).join("")
+          : `<li class="muted small so-find-none">No one with a username like "${esc(q)}".</li>`);
+    }, 220);
+  }
+  document.addEventListener("input", (e) => { if (e.target.matches?.("[data-so-find]")) findPeople(e.target); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !e.target.matches?.("[data-so-find]")) return;
+    const first = e.target.parentElement.querySelector(".so-find-res a");
+    if (first) { e.preventDefault(); location.hash = first.getAttribute("href"); }
+  });
+  // following from the results: show it right there
+  document.addEventListener("click", (e) => { const b = e.target.closest(".so-find-res [data-so-pfollow]"); if (b && me()) setTimeout(() => { b.outerHTML = `<span class="muted small">Following</span>`; }, 0);
+    // tapping anywhere else closes the results; back in the box opens them again
+    document.querySelectorAll(".so-find").forEach((f) => { const r = f.querySelector(".so-find-res"); r.hidden = !f.contains(e.target) || !r.innerHTML || !f.querySelector("input").value.trim(); });
+  });
   function render() { load(); draw(); }
 
   // ------------------------------------------------------------ actions

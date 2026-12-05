@@ -1599,3 +1599,16 @@ span.ph-new { display: flex; gap: 8px; }
 .mn-det .mn-fields { margin-top: 10px; }
 .pc .lc-tiles { grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); }
 .pc .lc-tiles div { padding: 8px 10px; }
+
+/* ---- Social: find people by username */
+.so-find { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 12px; margin-bottom: 14px; }
+.so-find > svg { width: 18px; height: 18px; flex: none; color: var(--text-muted); }
+.so-find .input { flex: 1; border: 0; background: none; box-shadow: none; padding: 8px 0; font-size: 16px; min-width: 0; }
+.so-find .input:focus { outline: none; }
+.so-find:focus-within { border-color: var(--accent); }
+.so-find-res { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 20; list-style: none; margin: 0; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-lg, 0 8px 30px rgba(0,0,0,.25)); max-height: 360px; overflow: auto; }
+.so-find-res li { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 8px; }
+.so-find-res li:hover { background: var(--hover-fill); }
+.so-find-res .so-who { flex: 1; min-width: 0; }
+.so-find-res .so-find-none { display: block; }
+.so-find-go a { font-size: .9rem; }

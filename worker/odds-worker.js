@@ -34,6 +34,7 @@
    GET  /feed?mode=all|following&topic=<t>&before=<ms>   newest posts, 20 at a time: everyone's, or people you follow plus your own (topic: just that topic)
    GET  /topics                                  topics people posted about most this week
    GET  /profile?name=<username>                 a person's profile and posts
+   GET  /users?q=<text>                          find people by username (names starting with it first)
    POST /posts  {caption, topic, name, legs, stake, odds, showStake}   post anything: words, a parlay, or both
    POST /tail  {id, on}                          tail a posted parlay (it's copied in the browser; this counts it)
    POST /posts/delete  {id}                      take your post down
@@ -278,7 +279,7 @@ async function account(req, env, url, send) {
     return send({ ok: true });
   }
 
-  if (method === "GET" && (path === "/feed" || path === "/topics" || path === "/profile" || path === "/comments" || path === "/leaderboard" || path === "/chat")) return social(req, env, url, send, me);
+  if (method === "GET" && (path === "/feed" || path === "/topics" || path === "/profile" || path === "/comments" || path === "/leaderboard" || path === "/chat" || path === "/users")) return social(req, env, url, send, me);
 
   if (path === "/auth/signout" && method === "POST") {
     if (me) await env.DB.batch([
@@ -414,6 +415,16 @@ async function social(req, env, url, send, me) {
     const { results } = await env.DB.prepare(`SELECT ${POST_COLS}${mineCols} ${POST_FROM} WHERE p.user_id = ? AND p.at < ? ORDER BY p.at DESC LIMIT 20`)
       .bind(my, my, my, my, u.id, before).all();
     return send({ user: { username: u.username, joined: u.created_at, followers: u.followers, following: u.following, iFollow: !!u.me_follows, isMe: u.id === my }, posts: results.map(postOut) });
+  }
+  if (path === "/users") {
+    const q = String(url.searchParams.get("q") || "").trim().replace(/^@/, "");
+    if (!/^[A-Za-z0-9_]{1,20}$/.test(q)) return send({ users: [] });
+    const like = "%" + q.replace(/_/g, "\\_") + "%", start = q.replace(/_/g, "\\_") + "%";
+    const { results } = await env.DB.prepare(`SELECT u.username, (SELECT count(*) FROM follows WHERE followee_id = u.id) AS followers,
+        EXISTS(SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = u.id) AS me_follows, u.id = ? AS is_me
+      FROM users u WHERE u.adult_at IS NOT NULL AND u.username LIKE ? ESCAPE '\\'
+      ORDER BY lower(u.username) = lower(?) DESC, u.username LIKE ? ESCAPE '\\' DESC, followers DESC, u.username COLLATE NOCASE LIMIT 12`).bind(my, my, like, q, start).all();
+    return send({ users: results.map((r) => ({ username: r.username, followers: r.followers, iFollow: !!r.me_follows, isMe: !!r.is_me })) });
   }
   if (path === "/topics") {
     const { results } = await env.DB.prepare(`SELECT topic, count(*) n, max(at) last FROM posts WHERE topic IS NOT NULL AND at > ? GROUP BY topic COLLATE NOCASE ORDER BY n DESC, last DESC LIMIT 15`).bind(now - 7 * 864e5).all();
@@ -699,7 +710,7 @@ function usernameProblem(n) {
   if (RESERVED.has(n.toLowerCase())) return "That name is reserved.";
   return "";
 }
-const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data", "/feedback", "/feed", "/topics", "/profile", "/leaderboard", "/admin", ...SOCIAL_WRITES]);
+const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data", "/feedback", "/feed", "/topics", "/profile", "/users", "/leaderboard", "/admin", ...SOCIAL_WRITES]);
 
 export default {
   // Cron Trigger (Worker › Settings › Trigger events): settles ranked parlays
