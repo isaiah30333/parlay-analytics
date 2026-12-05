@@ -1458,7 +1458,7 @@ span.ph-new { display: flex; gap: 8px; }
 @media (max-width: 760px) { .ad-two { grid-template-columns: 1fr; } }
 
 /* ---------- share window (share.js) ---------- */
-.sh-dlg .sh-msg { font-size: 15px; line-height: 1.45; resize: vertical; }
+.sh-dlg .sh-msg { font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 190px; overflow: auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-subtle); color: var(--text-muted); user-select: text; }
 .sh-link { margin-top: -6px !important; }
 .sh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
 .sh-opt { display: grid; justify-items: center; gap: 6px; padding: 10px 4px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-size: .8rem; cursor: pointer; text-align: center; }
@@ -1517,6 +1517,13 @@ span.ph-new { display: flex; gap: 8px; }
 .tk-win:hover { background: color-mix(in srgb, var(--up) 22%, transparent); }
 .sh-prev { display: block; width: min(100%, 300px); margin: 0 auto 14px; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: none; cursor: pointer; box-shadow: var(--shadow-lg); }
 .sh-prev img { display: block; width: 100%; aspect-ratio: 4 / 5; }
+.sh-prev.sticker { width: min(100%, 260px); padding: 18px 14px; background: repeating-conic-gradient(#2b3543 0 25%, #222a35 0 50%) 0 0 / 22px 22px; }
+.sh-prev.sticker img { aspect-ratio: auto; }
+.sh-looks { display: flex; justify-content: center; gap: 4px; width: max-content; margin: 0 auto 12px; padding: 3px; border-radius: 999px; background: var(--bg-subtle); }
+.sh-looks button { border: 0; background: none; color: inherit; font: inherit; font-size: 13px; font-weight: 600; padding: 6px 14px; border-radius: 999px; cursor: pointer; opacity: .7; }
+.sh-looks button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); opacity: 1; }
+.sh-pics { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.sh-tip { text-align: center; margin: 8px auto 14px !important; max-width: 340px; }
 
 /* Live: play-by-play, X, and the chat on game and fight pages */
 .lv-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 4px 0 6px; }
