@@ -19,8 +19,8 @@ window.SITE = {
     radius: "12px",
     defaultMode: "system"
   },
-  heroImage: "assets/img/court-sunset.jpg",
-  heroCredit: { text: "Photo: Matteo Paganelli", url: "https://commons.wikimedia.org/wiki/File:Outdoor_basketball_with_sunset_(Unsplash).jpg" },
+  heroImage: "assets/img/casino-deco.svg",
+  heroCredit: null,   // original artwork, no credit needed
 
   fonts: { heading: "Inter Tight", body: "Inter", mono: "JetBrains Mono" },
 

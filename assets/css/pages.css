@@ -26,13 +26,13 @@
   background: radial-gradient(circle, color-mix(in srgb, var(--glow-2) 22%, transparent), color-mix(in srgb, var(--glow-1) 8%, transparent) 45%, transparent 70%);
   filter: blur(20px); pointer-events: none;
 }
-:root { --hero-scrim: linear-gradient(90deg, rgba(8,10,18,.84) 0%, rgba(8,10,18,.68) 45%, rgba(8,10,18,.30) 75%, rgba(8,10,18,.12) 100%); }
+:root { --hero-scrim: linear-gradient(90deg, rgba(12,4,8,.66) 0%, rgba(12,4,8,.46) 45%, rgba(12,4,8,.14) 78%, rgba(12,4,8,0) 100%); }
 :root.has-hero-img .page-head :is(h1, .lead, .muted) { text-shadow: 0 1px 12px rgba(0,0,0,.45); }
 :root.has-hero-img .page-head::before {
   top: calc(-1 * clamp(40px, 7vw, 72px)); bottom: 0; left: 50%; right: auto;
   width: 100vw; aspect-ratio: auto; transform: translateX(-50%);
   border-radius: 0; filter: none; opacity: 1;
-  background: var(--hero-scrim), var(--hero-img) center 52% / cover no-repeat;
+  background: var(--hero-scrim), var(--hero-img) center 50% / cover no-repeat;
 }
 :root.has-hero-img .page-head { color: #fff; padding-bottom: calc(36px + var(--sheet-lift)); margin-bottom: 0; }
 :root.has-hero-img .page-head .eyebrow { color: #E8C36A; }
