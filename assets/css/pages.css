@@ -1272,3 +1272,26 @@ span.ph-new { display: flex; gap: 8px; }
 .so-how summary { cursor: pointer; color: var(--text); font-weight: 600; }
 .so-how p { margin: 8px 0 0; }
 @media (max-width: 560px) { .so-board th, .so-board td { padding: 8px 8px; } .so-bnav .seg { width: 100%; } .so-bnav .seg button { flex: 1; } }
+.bk-img { padding: 0; object-fit: cover; background: #fff; box-shadow: inset 0 0 0 1px var(--border); }
+/* money: bankroll card and parlay legs (money.js) */
+.mn-bank { padding: 14px 16px; display: grid; gap: 10px; }
+.mn-bank h2 { margin: 0; font-size: 1rem; }
+.mn-bank-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.mn-bank-row div { display: grid; gap: 2px; }
+.mn-bank-row b { font-size: 1.15rem; }
+.mn-bank-row span { font-size: .8rem; color: var(--text-muted); }
+.mn-bank p { margin: 0; }
+.mn-bank .mono.up { color: var(--up); } .mn-bank .mono.down { color: var(--down); }
+.mn-amt .muted { font-size: .78rem; }
+.mn-legs2 { padding: 0 16px 10px 64px; font-size: .88rem; }
+.mn-legs2 summary { cursor: pointer; color: var(--text-muted); }
+.mn-legs2.bust summary { color: var(--down); }
+.mn-legs2 summary span { font-weight: 600; }
+.mn-legs2 ol { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.mn-legs2 li { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; align-items: center; }
+.mn-legs2 li .pill { justify-self: start; }
+.mn-legs2 li.is-lost .mn-leg b { color: var(--down); }
+.mn-leg { display: grid; min-width: 0; } .mn-leg b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.mn-leg span { font-size: .8rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 560px) { .mn-legs2 { padding-left: 16px; } .mn-legs2 li { grid-template-columns: 84px 1fr auto; gap: 8px; } }
+.mn-bank > .link-btn { justify-self: start; }

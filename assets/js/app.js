@@ -135,7 +135,9 @@
       id: sl.id || uid(), name: String(sl.name || `Parlay ${i + 1}`).replace(/^Slip (\d+)$/, "Parlay $1").slice(0, 30),
       legs: (Array.isArray(sl.legs) ? sl.legs : []).map(migrate).filter(Boolean),
       stake: Number(sl.stake) > 0 ? Number(sl.stake) : 10,
-      ...(sl.placed?.book && /^\d{4}-\d\d-\d\d$/.test(sl.placed.at) ? { placed: { book: String(sl.placed.book).slice(0, 40), at: sl.placed.at, odds: Math.abs(sl.placed.odds) >= 100 ? Number(sl.placed.odds) : null, free: !!sl.placed.free } } : {}),   // really bet, not practice
+      ...(sl.placed?.book && /^\d{4}-\d\d-\d\d$/.test(sl.placed.at) ? { placed: { book: String(sl.placed.book).slice(0, 40), at: sl.placed.at, odds: Math.abs(sl.placed.odds) >= 100 ? Number(sl.placed.odds) : null, free: !!sl.placed.free,
+        ...(/^([01]\d|2[0-3]):[0-5]\d$/.test(sl.placed.tm || "") ? { tm: sl.placed.tm } : {}), ...(/^(cashout|void)$/.test(sl.placed.end) ? { end: sl.placed.end } : {}),
+        ...(sl.placed.end === "cashout" && Number(sl.placed.cash) >= 0 ? { cash: Math.round(Number(sl.placed.cash) * 100) / 100 } : {}) } } : {}),   // really bet, not practice
       ...(sl.done ? { done: String(sl.done) } : {}),   // moved to history on this date
       ...(sl.posted ? { posted: String(sl.posted).slice(0, 20) } : {}),   // its post on Social
     });
@@ -3367,7 +3369,7 @@
   });
 
   const cash = window.PAMoney({
-    $, esc, store, uid, ymdLocal, fmtOdds, toDec, parseOddsInput, toast, nav, SPORTS, slipTitle, slipPrice, slipResult, combined, dkLink,
+    $, esc, store, uid, ymdLocal, fmtOdds, toDec, parseOddsInput, toast, nav, SPORTS, slipTitle, slipPrice, slipResult, slipStatus, combined, dkLink,
     fanduelAll: prices.fanduelAll, draftkingsAll: prices.draftkingsAll,
     legLinks: (leg) => { const g = games[gameKey(leg)]; return g?.teams && g.state === "pre" ? prices.legLinks(leg, { date: g.date, teams: g.teams }, sportOf(leg).family) : Promise.resolve([]); },
     slips: () => state.slips, view: () => view, changed: () => { save(); renderAll(); },

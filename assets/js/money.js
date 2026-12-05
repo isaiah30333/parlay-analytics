@@ -3,8 +3,12 @@
    Bets come from three places: parlays marked as placed, bets typed in, and a
    bet history file (CSV) from a sportsbook or another tracker.
    Saved in this browser, and in the person's BettorsData account when signed in
-   (account.js). There is no sportsbook account sync: that needs a paid service,
-   and this page must never ask for a sportsbook login.
+   (account.js). There is no sportsbook account sync, by choice: BettorsData is
+   where a parlay gets built and checked before it's bet, then logged here.
+   This page must never ask for a sportsbook login.
+   Ticket: sportsbook, stake, payout, profit, result (open, won, lost, push, void,
+   cashed out), date and time. A placed parlay also keeps its legs, each graded
+   on its own. Deposits and withdrawals are kept apart from bet profit.
    ===================================================================== */
 window.PAMoney = function (S) {
   "use strict";
@@ -16,7 +20,12 @@ window.PAMoney = function (S) {
   ];
   // how a parlay gets from here to each app. Anything not listed: copy the legs and add them there
   const SEND = { DraftKings: ["Tries to load all your picks", 2], FanDuel: ["Tries to load all your picks", 2], BetMGM: ["Opens one pick at a time", 1], BetRivers: ["Opens the game, then add your picks", 1] };
-  const RES = { open: "Open", won: "Won", lost: "Lost", push: "Push", cashout: "Cashed out" };
+  const RES = { open: "Open", won: "Won", lost: "Lost", push: "Push", void: "Void", cashout: "Cashed out" };
+  const MKT = { ml: "Moneyline", spread: "Spread", total: "Total", teamTotal: "Team total", prop: "Player prop", draw: "Draw", winner: "Winner", rounds: "Rounds", distance: "Distance", games: "Total games", win: "To win", top: "Top finish" };
+  const isTime = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t || "");
+  const nowTime = () => new Date().toTimeString().slice(0, 5);
+  const timeTxt = (d, t) => new Date(`${d}T${t}:00`).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const when = (b) => dayTxt(b.at, { month: "short", day: "numeric" }) + (b.tm ? ", " + timeTxt(b.at, b.tm) : "");
   const cents = (n) => Math.round(n * 100) / 100;
   const usd = (n, d = 2) => "$" + Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
   const net = (n, d) => (cents(n) > 0 ? "+" : cents(n) < 0 ? "–" : "") + usd(n, d);
@@ -29,7 +38,8 @@ window.PAMoney = function (S) {
   const clean = (b) => {
     if (!b || !isDay(b.at) || !(Number(b.stake) > 0)) return null;
     return { id: String(b.id || uid()), at: b.at, book: String(b.book || "Other").slice(0, 40), desc: String(b.desc || "Bet").slice(0, 300), sport: String(b.sport || "").slice(0, 30), type: String(b.type || "Straight").slice(0, 30),
-      stake: cents(Number(b.stake)), odds: Number.isFinite(b.odds) && Math.abs(b.odds) >= 100 ? b.odds : null, result: RES[b.result] ? b.result : "open", ret: Number.isFinite(b.ret) && b.ret >= 0 ? cents(b.ret) : null, free: !!b.free };
+      stake: cents(Number(b.stake)), odds: Number.isFinite(b.odds) && Math.abs(b.odds) >= 100 ? b.odds : null, result: RES[b.result] ? b.result : "open", ret: Number.isFinite(b.ret) && b.ret >= 0 ? cents(b.ret) : null, free: !!b.free,
+      ...(isTime(b.tm) ? { tm: b.tm } : {}) };
   };
   let data = (() => {
     let d = {};
@@ -42,18 +52,22 @@ window.PAMoney = function (S) {
   function returned(b) {
     if (b.result === "open" || b.result === "lost") return 0;
     if (b.ret != null) return b.ret;
-    if (b.result === "push") return b.free ? 0 : b.stake;
+    if (b.result === "push" || b.result === "void") return b.free ? 0 : b.stake;
     if (b.result === "won" && b.odds != null) return b.stake * (toDec(b.odds) - (b.free ? 1 : 0));
     return null;   // won or cashed out with no amount: can't be counted
   }
   const cost = (b) => (b.free ? 0 : b.stake);
   const pl = (b) => { const r = returned(b); return b.result === "open" || r == null ? null : r - cost(b); };
+  // what an open bet pays if it wins (a free bet pays the winnings only)
+  const toPay = (b) => (b.odds == null ? null : b.stake * (toDec(b.odds) - (b.free ? 1 : 0)));
   // a parlay marked as placed, read live so its result and odds stay current
   function fromSlip(sl) {
-    const r = S.slipResult(sl), c = S.slipPrice(sl), sports = [...new Set(sl.legs.map((l) => l.sportLabel || ""))];
-    return { id: "s:" + sl.id, slip: sl, at: sl.placed.at, book: sl.placed.book, desc: sl.legs.map(S.slipTitle).join(", "), sport: sports.length > 1 ? "Several" : sports[0] || "", type: sl.legs.length > 1 ? "Parlay" : sl.legs[0]?.market === "prop" ? "Player prop" : "Straight", stake: sl.stake, odds: c?.am ?? null, result: r, ret: null, free: !!sl.placed.free };
+    const p = sl.placed, c = S.slipPrice(sl), sports = [...new Set(sl.legs.map((l) => l.sportLabel || ""))];
+    // the sportsbook's word beats the site's grading: a cash out or a voided ticket
+    const r = p.end === "void" ? "void" : p.end === "cashout" ? "cashout" : S.slipResult(sl);
+    return { id: "s:" + sl.id, slip: sl, at: p.at, ...(p.tm ? { tm: p.tm } : {}), book: p.book, desc: sl.legs.map(S.slipTitle).join(", "), sport: sports.length > 1 ? "Several" : sports[0] || "", type: sl.legs.length > 1 ? "Parlay" : sl.legs[0]?.market === "prop" ? "Player prop" : "Straight", stake: sl.stake, odds: c?.am ?? null, result: r, ret: r === "cashout" ? p.cash : null, free: !!p.free };
   }
-  const all = () => [...S.slips().filter((sl) => sl.placed && sl.legs.length).map(fromSlip), ...data.bets].sort((a, b) => b.at.localeCompare(a.at));
+  const all = () => [...S.slips().filter((sl) => sl.placed && sl.legs.length).map(fromSlip), ...data.bets].sort((a, b) => (b.at + (b.tm || "")).localeCompare(a.at + (a.tm || "")));
   // deleting a placed parlay keeps its bet here; returns a way to take it back out
   function keep(sl) {
     const { slip, ...b } = fromSlip(sl), rec = clean({ ...b, id: uid() });
@@ -125,7 +139,10 @@ window.PAMoney = function (S) {
   });
 
   // ------------------------------------------------------------ views
-  const mark = (b) => `<span class="bk" aria-hidden="true">${esc(b.replace(/[^A-Za-z0-9]/g, "").slice(0, 1).toUpperCase())}${esc((b.match(/[A-Z0-9]/g) || [])[1] || "")}</span>`;
+  // each app's own icon (assets/img/books), or its initials for anything else
+  const LOGOS = { DraftKings: "draftkings", FanDuel: "fanduel", BetMGM: "betmgm", Caesars: "caesars", BetRivers: "betrivers", Fanatics: "fanatics", bet365: "bet365", PrizePicks: "prizepicks", Underdog: "underdog" };
+  const logoOf = (b) => LOGOS[b] || LOGOS[Object.keys(LOGOS).find((k) => k.toLowerCase() === String(b).toLowerCase().replace(/\s*sportsbook$/, "").replace(/\s+/g, ""))];
+  const mark = (b) => logoOf(b) ? `<img class="bk bk-img" src="assets/img/books/${logoOf(b)}.png" alt="" width="38" height="38" loading="lazy">` : `<span class="bk" aria-hidden="true">${esc(b.replace(/[^A-Za-z0-9]/g, "").slice(0, 1).toUpperCase())}${esc((b.match(/[A-Z0-9]/g) || [])[1] || "")}</span>`;
   const btns = `<div class="mn-btns"><button type="button" class="btn btn-sm" data-mn="add">+ Add bet</button><button type="button" class="btn btn-ghost btn-sm" data-mn="import">Import a file</button></div>`;
   function overview() {
     const every = all(), from = since(ui.span), list = every.filter((b) => b.at >= from), t = totals(list);
@@ -136,7 +153,20 @@ window.PAMoney = function (S) {
       <div class="an-nums">${box(usd(t.staked), "bet and settled")}${box(usd(t.back), "paid back")}${box(`${t.w}–${t.l}${t.p ? `–${t.p}` : ""}`, t.p ? "won, lost, other" : "won and lost")}${box(usd(t.risk), `riding on ${t.open} open ${t.open === 1 ? "bet" : "bets"}`)}</div>
       ${t.blank ? `<p class="muted small">${t.blank} won ${t.blank === 1 ? "bet has" : "bets have"} no odds or payout, so ${t.blank === 1 ? "it isn't" : "they aren't"} in the profit. <a class="link-btn" href="#money/bets">Fix in Bets</a></p>` : ""}`;
     const table = (title, k) => { const g = group(list, k); return g.length ? `<div class="card mn-group"><h2>${title}</h2><table><thead><tr><th></th><th>Record</th><th>Bet</th><th>Profit</th></tr></thead><tbody>${g.map((x) => `<tr><td>${esc(x.name)}</td><td class="mono">${x.w}–${x.l}${x.p ? `–${x.p}` : ""}</td><td class="mono">${usd(x.staked)}</td><td class="mono ${cls(x.net)}">${net(x.net)}</td></tr>`).join("")}</tbody></table></div>` : ""; };
-    return spans + tile + budget(every) + chart(list) + calendar(every) + `<div class="mn-groups">${table("By sportsbook", "book")}${table("By sport", "sport")}${table("By bet type", "type")}</div>`;
+    return spans + tile + bankroll(every) + budget(every) + chart(list) + calendar(every) + `<div class="mn-groups">${table("By sportsbook", "book")}${table("By sport", "sport")}${table("By bet type", "type")}</div>`;
+  }
+  // money moved in and out, kept apart from what the bets made
+  function bankroll(every) {
+    if (!data.cash.length) return `<div class="card mn-budget"><div><b>Bankroll</b><span>Log deposits and withdrawals to see what you've put in, apart from what your bets made.</span></div><button type="button" class="link-btn" data-mn="cash">Add a deposit</button></div>`;
+    const sum = (k) => data.cash.filter((c) => c.kind === k).reduce((x, c) => x + c.amt, 0), dep = sum("in"), out = sum("out"), t = totals(every);
+    // balance only from sportsbooks with money logged, or bets elsewhere would skew it
+    const books = new Set(data.cash.map((c) => c.book)), tb = totals(every.filter((b) => books.has(b.book))), bal = dep - out + tb.net - tb.risk;
+    const box = (v, k, c = "") => `<div><b class="mono ${c}">${v}</b><span>${k}</span></div>`;
+    return `<div class="card mn-bank"><h2>Bankroll <span class="muted small">all time</span></h2><div class="mn-bank-row">
+        ${box(usd(dep), "deposited")}${box(usd(out), "withdrawn")}${box((dep - out < 0 ? "–" : "") + usd(dep - out), dep - out < 0 ? "more taken out than put in" : "net put in")}
+        ${box(net(t.net), "profit from settled bets", cls(t.net))}${box(usd(t.risk), "riding on open bets")}${box((bal < 0 ? "–" : "") + usd(bal), "should be in your accounts")}</div>
+      <p class="muted small">Net put in is money that left your bank. Profit is only what bets won or lost. The balance counts ${books.size === 1 ? esc([...books][0]) : "the sportsbooks where you've logged money"}.</p>
+      <button type="button" class="link-btn" data-mn="cash">Deposit or withdrawal</button></div>`;
   }
   function budget(every) {
     const m = ymdLocal().slice(0, 7), t = totals(every.filter((b) => b.at.startsWith(m))), down = Math.max(0, -t.net), pct = data.limit ? Math.min(100, (down / data.limit) * 100) : 0;
@@ -153,9 +183,18 @@ window.PAMoney = function (S) {
   function betRows() {
     const q = ui.q.trim().toLowerCase(), list = all().filter((b) => (!ui.book || b.book === ui.book) && (!q || `${b.desc} ${b.sport} ${b.type} ${b.book}`.toLowerCase().includes(q)));
     if (!list.length) return `<p class="muted pad center">No bets match.</p>`;
-    return `<div class="card mn-list">${list.slice(0, ui.n).map((b) => { const x = pl(b); return `<div class="mn-bet">${mark(b.book)}<span class="mn-what"><b>${esc(b.desc)}</b><span>${esc([dayTxt(b.at, { month: "short", day: "numeric" }), b.book, b.sport, b.type].filter(Boolean).join(" · "))}</span></span>
-      <span class="mn-amt"><b class="mono ${x == null ? "" : cls(x)}">${x == null ? (b.result === "open" ? "Open" : "No payout") : net(x)}</b><span class="mono">${usd(b.stake)}${b.free ? " free" : ""}${b.odds != null ? ` at ${fmtOdds(b.odds)}` : ""}</span></span>
-      ${b.slip ? `<a class="link-btn" href="#parlays${b.slip.done ? "/history" : ""}">View</a>` : `<button type="button" class="link-btn" data-mn-edit="${esc(b.id)}">Edit</button>`}</div>`; }).join("")}</div>${list.length > ui.n ? `<button type="button" class="btn btn-ghost btn-sm more-btn" data-mn="more">Show more</button>` : ""}`;
+    return `<div class="card mn-list">${list.slice(0, ui.n).map((b) => { const x = pl(b), r = returned(b), pay = b.result === "open" ? toPay(b) : r; return `<div class="mn-bet">${mark(b.book)}<span class="mn-what"><b>${esc(b.desc)}</b><span>${esc([when(b), b.book, b.sport, b.type].filter(Boolean).join(" · "))}</span></span>
+      <span class="mn-amt"><b class="mono ${x == null ? "" : cls(x)}">${x == null ? (b.result === "open" ? "Open" : "No payout") : net(x)}</b><span class="mono">${usd(b.stake)}${b.free ? " free" : ""}${b.odds != null ? ` at ${fmtOdds(b.odds)}` : ""}</span>
+        ${pay != null && (b.result === "open" || pay > 0) ? `<span class="mono">${b.result === "open" ? "pays" : "paid"} ${usd(pay)}</span>` : ""}${b.result !== "open" && b.result !== "won" && b.result !== "lost" ? `<span class="muted">${RES[b.result]}</span>` : ""}</span>
+      ${b.slip ? `<button type="button" class="link-btn" data-tk-place="${esc(b.slip.id)}">Edit</button>` : `<button type="button" class="link-btn" data-mn-edit="${esc(b.id)}">Edit</button>`}</div>${b.slip ? legsHTML(b.slip) : ""}`; }).join("")}</div>${list.length > ui.n ? `<button type="button" class="btn btn-ghost btn-sm more-btn" data-mn="more">Show more</button>` : ""}`;
+  }
+  // each leg of a placed parlay with its own result, and which legs busted it
+  function legsHTML(sl) {
+    if (sl.legs.length < 2) return "";
+    const st = S.slipStatus(sl.legs), counted = sl.legs.length - st.voided, lost = sl.legs.filter((_, i) => st.results[i].cls === "lost");
+    const sum = lost.length ? `Busted by ${lost.map(S.slipTitle).join(", ")}` : `${st.won} of ${counted} hit${st.live ? `, ${st.live} live` : ""}${st.voided ? `, ${st.voided} void` : ""}`;
+    return `<details class="mn-legs2 ${lost.length ? "bust" : ""}"><summary><span>${sl.legs.length} legs</span> · ${esc(sum)}</summary><ol>${sl.legs.map((l, i) => { const res = st.results[i];
+      return `<li class="is-${res.cls}"><span class="pill ${res.cls}">${esc(res.cls === "pending" ? "Not started" : res.label)}</span><span class="mn-leg"><b>${esc(S.slipTitle(l))}</b><span>${esc([l.matchup || l.sportLabel, MKT[l.market] || l.market].filter(Boolean).join(" · "))}</span></span><span class="mono">${l.odds != null ? fmtOdds(l.odds) : "—"}</span></li>`; }).join("")}</ol></details>`;
   }
   function betsHTML() {
     const every = all(), books = [...new Set(every.map((b) => b.book))];
@@ -175,7 +214,7 @@ window.PAMoney = function (S) {
           <div class="mn-bkbtns"><button type="button" class="link-btn" data-mn="import" data-book="${esc(name)}">Import bets</button><button type="button" class="link-btn" data-mn="cash" data-book="${esc(name)}">Deposit or withdrawal</button></div></article>`;
       }).join("")}</div>` : ""}
       ${rest.length ? `<div class="mn-add">${rest.map((n) => `<button type="button" class="card" data-mn-app="${esc(n)}">${mark(n)}<b>${esc(n)}</b><span>+ Add</span></button>`).join("")}</div>` : ""}</div>
-      <p class="muted small mn-note">Adding an app doesn't log you in to it, and bets don't sync by themselves yet. Never type a sportsbook password into this site.</p>
+      <p class="muted small mn-note">Adding an app doesn't log you in to it. Build and check your parlay here, place it in the app, then log it here. Never type a sportsbook password into this site.</p>
       ${data.cash.length ? `<h2 class="an-h">Deposits and withdrawals</h2><div class="card mn-list">${[...data.cash].sort((a, b) => b.at.localeCompare(a.at)).map((c) => `<div class="mn-bet">${mark(c.book)}<span class="mn-what"><b>${c.kind === "in" ? "Deposit" : "Withdrawal"}</b><span>${esc(dayTxt(c.at))} · ${esc(c.book)}</span></span><span class="mn-amt"><b class="mono">${usd(c.amt)}</b></span><button type="button" class="link-btn danger-link" data-mn-uncash="${esc(c.id)}">Delete</button></div>`).join("")}</div>` : ""}
       <h2 class="an-h">Move or back up my data</h2><div class="card mn-move"><p>${moveNote()}</p><div class="mn-btns"><button type="button" class="btn btn-sm" data-mn="backup">Save a file</button><label class="btn btn-ghost btn-sm si-file">Load a file<input type="file" id="mnRestore" accept=".json,application/json"></label></div></div>`;
   }
@@ -208,7 +247,7 @@ window.PAMoney = function (S) {
   function betForm(b) {
     const types = ["Straight", "Parlay", "Player prop", "Same game parlay", "Teaser", "Futures"], sports = S.SPORTS.map((s) => s.label);
     const opts = (a, v) => [...new Set([...a, v].filter((x) => x != null && x !== ""))].map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("");
-    form(b ? "Edit bet" : "Add a bet", `${fld("What did you bet on?", inp("desc", b?.desc, "Nuggets -4.5"), true)}${fld("Sportsbook", bookSel(b?.book || lastBook()))}${fld("Date placed", inp("at", b?.at || ymdLocal(), "", `type="date" max="${ymdLocal()}"`))}${fld("Sport", `<select class="input" name="sport"><option value="">Not set</option>${opts(sports, b?.sport)}</select>`)}${fld("Type", `<select class="input" name="type">${opts(types, b?.type || "Straight")}</select>`)}
+    form(b ? "Edit bet" : "Add a bet", `${fld("What did you bet on?", inp("desc", b?.desc, "Nuggets -4.5"), true)}${fld("Sportsbook", bookSel(b?.book || lastBook()))}${fld("Date placed", inp("at", b?.at || ymdLocal(), "", `type="date" max="${ymdLocal()}"`))}${fld("Time placed (optional)", inp("tm", b ? b.tm : nowTime(), "", 'type="time"'))}${fld("Sport", `<select class="input" name="sport"><option value="">Not set</option>${opts(sports, b?.sport)}</select>`)}${fld("Type", `<select class="input" name="type">${opts(types, b?.type || "Straight")}</select>`)}
       ${fld("Amount bet", inp("stake", b?.stake, "10", 'inputmode="decimal"'))}${fld("Odds", inp("odds", fmtOdds(b?.odds), "-110"))}${fld("Result", `<select class="input" name="result">${Object.entries(RES).map(([k, l]) => `<option value="${k}" ${k === (b?.result || "open") ? "selected" : ""}>${l}</option>`).join("")}</select>`)}${fld("Total paid back, if it differs", inp("ret", b?.ret, "From the odds", 'inputmode="decimal"'))}
       <label class="mn-check wide"><input type="checkbox" name="free" ${b?.free ? "checked" : ""}> Free or bonus bet</label>${b ? `<button type="button" class="link-btn danger-link wide" data-mn-del="${esc(b.id)}">Delete this bet</button>` : ""}`, (v) => {
       const stake = amt(v.stake), odds = v.odds.trim() ? parseOddsInput(v.odds) : null, ret = v.ret.trim() ? amt(v.ret) : null;
@@ -219,7 +258,7 @@ window.PAMoney = function (S) {
       if (v.ret.trim() && !(ret >= 0)) return "The amount paid back should be a number.";
       if (v.result === "cashout" && ret == null) return "Enter how much the cash out paid.";
       if (v.result === "won" && ret == null && odds == null) return "Enter the odds or the total paid back.";
-      const rec = clean({ id: b?.id, at: v.at, book: v.book, desc: v.desc.trim(), sport: v.sport, type: v.type, stake, odds, result: v.result, ret: /open|lost/.test(v.result) ? null : ret, free: !!v.free });
+      const rec = clean({ id: b?.id, at: v.at, tm: v.tm, book: v.book, desc: v.desc.trim(), sport: v.sport, type: v.type, stake, odds, result: v.result, ret: /open|lost/.test(v.result) ? null : ret, free: !!v.free });
       data.bets = b ? data.bets.map((x) => (x.id === b.id ? rec : x)) : [...data.bets, rec];
       store.set("pa-book", v.book); save(); render(); toast(b ? "Bet updated" : "Bet added");
     }, b ? "Save" : "Add bet");
@@ -247,13 +286,16 @@ window.PAMoney = function (S) {
         <ul class="mn-legs">${sl.legs.map((l) => { const k = S.dkLink(l); return `<li><span>${esc(S.slipTitle(l))}</span>${k ? `<a class="link-btn" href="${esc(k.url)}" target="_blank" rel="noopener">${k.exact ? "DraftKings" : "Game on DraftKings"} ↗</a>` : ""}</li>`; }).join("")}</ul>
         <div class="mn-bkbtns">${all ? `<a class="btn btn-ghost btn-sm" href="${esc(all)}" target="_blank" rel="noopener">Try all ${exact.length} on DraftKings ↗</a>` : ""}<button type="button" class="link-btn" data-mn-copy>Copy the legs</button>${(data.apps.length ? BOOKS.filter(([n]) => data.apps.includes(n)) : BOOKS.slice(1, 5)).map(([n, u]) => `<a class="link-btn" href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join("")}</div></div>
       <div class="wide mn-step"><b>2. Log it once it's placed</b></div>
-      ${fld("Sportsbook", bookSel(p?.book || lastBook()))}${fld("Date placed", inp("at", p?.at || ymdLocal(), "", `type="date" max="${ymdLocal()}"`))}${fld("Amount bet", inp("stake", sl.stake, "10", 'inputmode="decimal"'))}${fld("Odds you got", inp("odds", fmtOdds(p?.odds ?? c?.am), "+250"))}
+      ${fld("Sportsbook", bookSel(p?.book || lastBook()))}${fld("Date placed", inp("at", p?.at || ymdLocal(), "", `type="date" max="${ymdLocal()}"`))}${fld("Time placed (optional)", inp("tm", p ? p.tm : nowTime(), "", 'type="time"'))}${fld("Amount bet", inp("stake", sl.stake, "10", 'inputmode="decimal"'))}${fld("Odds you got", inp("odds", fmtOdds(p?.odds ?? c?.am), "+250"))}
+      ${p ? `${fld("How it ended", `<select class="input" name="end"><option value="">Graded from the games</option><option value="cashout" ${p.end === "cashout" ? "selected" : ""}>I cashed out</option><option value="void" ${p.end === "void" ? "selected" : ""}>The sportsbook voided it</option></select>`)}${fld("Cash out amount", inp("cash", p.cash, "25.00", 'inputmode="decimal"'))}` : ""}
       <label class="mn-check wide"><input type="checkbox" name="free" ${p?.free ? "checked" : ""}> Free or bonus bet</label>${p ? `<button type="button" class="link-btn danger-link wide" data-mn-unplace="${esc(sl.id)}">I didn't place this</button>` : ""}`, (v) => {
       const stake = amt(v.stake), odds = v.odds.trim() ? parseOddsInput(v.odds) : null;
       if (!(stake > 0)) return "Enter the amount you bet.";
       if (!isDay(v.at)) return "Pick the date you placed it.";
       if (odds == null) return "Enter the odds you got, like +250.";
-      sl.stake = cents(stake); sl.placed = { book: v.book, at: v.at, odds: odds !== c?.am ? odds : null, free: !!v.free };
+      const cash = v.end === "cashout" ? amt(v.cash) : null;
+      if (v.end === "cashout" && !(cash >= 0)) return "Enter how much the cash out paid.";
+      sl.stake = cents(stake); sl.placed = { book: v.book, at: v.at, ...(isTime(v.tm) ? { tm: v.tm } : {}), odds: odds !== c?.am ? odds : null, free: !!v.free, ...(v.end ? { end: v.end } : {}), ...(cash != null ? { cash: cents(cash) } : {}) };
       store.set("pa-book", v.book); S.changed(); toast(p ? "Updated" : "Logged in Money");
     }, p ? "Save" : "I placed it", (f) => {
       // each sportsbook's link for each leg, when our odds server has them
@@ -292,7 +334,7 @@ window.PAMoney = function (S) {
     return rows.map((r) => r.map((c) => c.trim())).filter((r) => r.some(Boolean));
   }
   const COLS = [
-    ["at", "Date placed", [/placed|time_?placed/i, /^date$|bet date|date/i, /time|settled/i]], ["desc", "Bet", [/bet[ _]?info|description|selection|^pick|bet name|details|legs/i, /event|match|game|^bet$/i]], ["stake", "Amount bet", [/stake|wager|risk|entry fee|bet amount|amount bet/i, /^amount/i]],
+    ["at", "Date placed", [/placed|time_?placed/i, /^date$|bet date|date/i, /time|settled/i]], ["tm", "Time placed", [/^time$|^time placed$/i]], ["desc", "Bet", [/bet[ _]?info|description|selection|^pick|bet name|details|legs/i, /event|match|game|^bet$/i]], ["stake", "Amount bet", [/stake|wager|risk|entry fee|bet amount|amount bet/i, /^amount/i]],
     ["odds", "Odds", [/^odds|american|price/i, /odds/i]], ["result", "Result", [/result|status|outcome/i]], ["ret", "Total paid back", [/payout|paid|return|winnings/i]], ["profit", "Profit", [/profit|net|p\/?l\b/i]],
     ["book", "Sportsbook", [/sports?_?book|bookmaker|^book|operator|^site/i]], ["sport", "Sport", [/^sports?$|league/i]], ["type", "Type", [/bet type|^type|wager type/i]],
   ];
@@ -307,6 +349,15 @@ window.PAMoney = function (S) {
     if (isDay(v.slice(0, 10)) && !/T.*(Z|[+-]\d\d:?\d\d)$/i.test(v)) return v.slice(0, 10);
     const d = new Date(v.replace(/ at /i, " ").replace(/(\d)(am|pm)/i, "$1 $2"));
     return isNaN(d) || d.getFullYear() < 2000 ? null : ymdLocal(d);
+  }
+  // "7:30 PM", "19:30" or a full date and time, as HH:MM in local time; "" if there's no time
+  function readTime(v) {
+    v = String(v || "").trim();
+    let m = v.match(/^(\d{1,2}):(\d\d)(?::\d\d)?\s*(am|pm)?$/i);
+    if (m) { let h = +m[1]; if (m[3]) { if (h < 1 || h > 12) return ""; h = (h % 12) + (/pm/i.test(m[3]) ? 12 : 0); } return h < 24 && +m[2] < 60 ? `${String(h).padStart(2, "0")}:${m[2]}` : ""; }
+    if (!/\d:\d\d/.test(v) && !/^\d{10}(\d{3})?$/.test(v)) return "";
+    const d = /^\d{10}(\d{3})?$/.test(v) ? new Date(v.length === 10 ? v * 1000 : +v) : new Date(v.replace(/^(\d{4}-\d\d-\d\d) /, "$1T").replace(/ at /i, " ").replace(/(\d)(am|pm)/i, "$1 $2"));
+    return isNaN(d) ? "" : d.toTimeString().slice(0, 5);
   }
   function readOdds(v) {   // American, or decimal turned into American
     const n = amt(v);
@@ -324,9 +375,9 @@ window.PAMoney = function (S) {
       if (ret != null) ret = Math.abs(ret);
       if (ret == null && prof != null) ret = Math.max(0, stake + prof);
       if (!at || !stake) { skipped++; return; }
-      const result = /cash/i.test(st) ? "cashout" : /push|void|refund|cancel|draw|tie/i.test(st) ? "push" : /lost|loss|lose|^l$/i.test(st) ? "lost" : /won|win|^w$/i.test(st) ? "won" : /open|pending|unsettled|active|placed|accepted/i.test(st) ? "open"
+      const result = /cash/i.test(st) ? "cashout" : /void|refund|cancel/i.test(st) ? "void" : /push|draw|tie/i.test(st) ? "push" : /lost|loss|lose|^l$/i.test(st) ? "lost" : /won|win|^w$/i.test(st) ? "won" : /open|pending|unsettled|active|placed|accepted/i.test(st) ? "open"
         : ret == null ? "open" : ret > stake ? "won" : ret === stake ? "push" : ret > 0 ? "cashout" : "lost";
-      out.push(clean({ at, stake, odds: readOdds(g(r, "odds")), result, ret: /open|lost/.test(result) || ret == null || (ret === 0 && result !== "cashout") ? null : ret, book: g(r, "book") || book, desc: g(r, "desc") || "Bet", sport: g(r, "sport"), type: g(r, "type") || (/parlay/i.test(g(r, "desc")) ? "Parlay" : "Straight") }));
+      out.push(clean({ at, tm: readTime(g(r, "tm")) || readTime(g(r, "at")), stake, odds: readOdds(g(r, "odds")), result, ret: /open|lost/.test(result) || ret == null || (ret === 0 && result !== "cashout") ? null : ret, book: g(r, "book") || book, desc: g(r, "desc") || "Bet", sport: g(r, "sport"), type: g(r, "type") || (/parlay/i.test(g(r, "desc")) ? "Parlay" : "Straight") }));
     });
     return { list: out.filter(Boolean), skipped };
   }
@@ -377,7 +428,9 @@ window.PAMoney = function (S) {
   }
   function exportCSV() {
     const c = (v) => { let s = String(v ?? ""); if (/^[=+\-@]/.test(s) && !/^[+-]?\d+(\.\d+)?$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
-    const csv = [["Date", "Sportsbook", "Bet", "Sport", "Type", "Stake", "Odds", "Result", "Payout", "Profit", "Free bet"], ...all().map((b) => { const r = returned(b), x = pl(b); return [b.at, b.book, b.desc, b.sport, b.type, b.stake, b.odds ?? "", RES[b.result], b.result === "open" || r == null ? "" : cents(r), x == null ? "" : cents(x), b.free ? "Yes" : ""]; })].map((r) => r.map(c).join(",")).join("\n");
+    // legs of a placed parlay: pick (market, matchup, event id, odds): result
+    const legTxt = (sl) => { if (!sl) return ""; const st = S.slipStatus(sl.legs); return sl.legs.map((l, i) => `${S.slipTitle(l)} (${[MKT[l.market] || l.market, l.matchup, l.eventId && "event " + l.eventId, l.odds != null && fmtOdds(l.odds)].filter(Boolean).join(", ")}): ${st.results[i].cls === "pending" ? "Not started" : st.results[i].label}`).join(" | "); };
+    const csv = [["Date", "Time", "Sportsbook", "Bet", "Sport", "Type", "Stake", "Odds", "Result", "Payout", "Potential payout", "Profit", "Free bet", "Legs"], ...all().map((b) => { const r = returned(b), x = pl(b), tp = toPay(b); return [b.at, b.tm || "", b.book, b.desc, b.sport, b.type, b.stake, b.odds ?? "", RES[b.result], b.result === "open" || r == null ? "" : cents(r), tp == null ? "" : cents(tp), x == null ? "" : cents(x), b.free ? "Yes" : "", legTxt(b.slip)]; })].map((r) => r.map(c).join(",")).join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `bets-${ymdLocal()}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
