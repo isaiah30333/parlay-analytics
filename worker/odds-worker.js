@@ -10,6 +10,7 @@
      CACHE             KV namespace  where odds answers are saved
      DB                D1 database   accounts and saved data (tables are made on first use)
      GOOGLE_CLIENT_ID  text          optional: another Google Client ID to accept (the site's own is SITE_CLIENT_ID below)
+     ADMIN_EMAILS      text          optional: Google emails allowed to open admin.html, comma separated
      DAILY_CREDITS     text          optional, 15 if not set (the free plan is 500 a month)
      LINES_MINUTES     text          optional, 240 if not set: how old game lines can get
      PROPS_MINUTES     text          optional, 240 if not set: how old player props can get
@@ -47,6 +48,8 @@
    lines only (moneyline, spread, total, draw), one leg per game, every game not yet started.
    The server settles them from ESPN final scores: on a schedule if a Cron Trigger is set on
    this Worker (every 15 minutes is plenty), and also whenever someone opens the leaderboard.
+   GET  /admin                                   sign-ups, active people, sign-ins and outs, feedback, reports
+                                                 (only for accounts whose email is in ADMIN_EMAILS)
    POST /feedback  {kind, message, email}        anyone can send; signed-in people are named
                                                  (read it in Cloudflare: D1 › bettorsdata › Console,
                                                   SELECT * FROM feedback ORDER BY at DESC)
@@ -134,6 +137,10 @@ const SCHEMA = [
      first_start INTEGER, last_start INTEGER, stake REAL, result TEXT, mult REAL, week TEXT, settled_at INTEGER, checked_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS ranks_week ON ranks(week, user_id)`,
   `CREATE INDEX IF NOT EXISTS ranks_open ON ranks(result, last_start)`,
+  // account activity for the admin page: signup, signin, signout, delete (a deleted account's own rows go with it)
+  `CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, user_id TEXT)`,
+  `CREATE INDEX IF NOT EXISTS events_at ON events(at)`,
+  `CREATE TABLE IF NOT EXISTS active_days (day TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (day, user_id))`,
 ];
 const FEEDBACK_KINDS = new Set(["idea", "bug", "other"]);
 let schemaReady = null;
@@ -204,6 +211,7 @@ async function account(req, env, url, send) {
     const g = await verifyGoogle((await body()).credential, [SITE_CLIENT_ID, cleanId(env.GOOGLE_CLIENT_ID)].filter(Boolean));
     if (g.why) return send({ error: `That sign-in didn't check out (${g.why}). Try again.`, why: g.why }, 401);
     let u = await env.DB.prepare("SELECT * FROM users WHERE google_sub = ?").bind(g.sub).first();
+    const isNew = !u;
     if (u) await env.DB.prepare("UPDATE users SET email = ?, name = ?, picture = ?, seen_at = ? WHERE id = ?").bind(g.email || null, g.name || null, g.picture || null, now, u.id).run();
     else await env.DB.prepare("INSERT INTO users (id, google_sub, email, name, picture, created_at, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), g.sub, g.email || null, g.name || null, g.picture || null, now, now).run();
     u = await env.DB.prepare("SELECT * FROM users WHERE google_sub = ?").bind(g.sub).first();
@@ -211,6 +219,8 @@ async function account(req, env, url, send) {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND expires_at < ?").bind(u.id, now),
       env.DB.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").bind(await sha256(tok), u.id, now, now + SESSION_DAYS * 864e5),
+      env.DB.prepare("INSERT INTO events (at, kind, user_id) VALUES (?, ?, ?)").bind(now, isNew ? "signup" : "signin", u.id),
+      env.DB.prepare("INSERT OR IGNORE INTO active_days (day, user_id) VALUES (?, ?)").bind(dayOf(now), u.id),
     ]);
     return send({ user: publicUser(u) }, 200, { "Set-Cookie": setCookie(tok, SESSION_DAYS) });
   }
@@ -226,7 +236,11 @@ async function account(req, env, url, send) {
 
   const me = await currentUser(req, env);
   // "last active", for counting active users. At most one write an hour per person.
-  if (me && now - (me.seen_at || 0) > 36e5) await env.DB.prepare("UPDATE users SET seen_at = ? WHERE id = ?").bind(now, me.id).run();
+  // and one row per person per day they use the site, for daily active counts
+  if (me && (now - (me.seen_at || 0) > 36e5 || dayOf(me.seen_at || 0) !== dayOf(now))) await env.DB.batch([
+    env.DB.prepare("UPDATE users SET seen_at = ? WHERE id = ?").bind(now, me.id),
+    env.DB.prepare("INSERT OR IGNORE INTO active_days (day, user_id) VALUES (?, ?)").bind(dayOf(now), me.id),
+  ]);
 
   if (path === "/feedback" && method === "POST") {
     const b = await body(), msg = String(b.message || "").trim(), kind = FEEDBACK_KINDS.has(b.kind) ? b.kind : "other";
@@ -245,12 +259,20 @@ async function account(req, env, url, send) {
   if (method === "GET" && (path === "/feed" || path === "/profile" || path === "/comments" || path === "/leaderboard")) return social(req, env, url, send, me);
 
   if (path === "/auth/signout" && method === "POST") {
-    if (me) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(me.token_hash).run();
+    if (me) await env.DB.batch([
+      env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(me.token_hash),
+      env.DB.prepare("INSERT INTO events (at, kind, user_id) VALUES (?, 'signout', ?)").bind(now, me.id),
+    ]);
     return send({ ok: true }, 200, { "Set-Cookie": setCookie("", 0) });
   }
   if (!me) return send({ error: "Not signed in" }, 401);
 
   if (path === "/me" && method === "GET") return send({ user: publicUser(me) });
+  if (path === "/admin" && method === "GET") {
+    const admins = String(env.ADMIN_EMAILS || "").toLowerCase().split(/[\s,]+/).filter(Boolean);
+    if (!me.email || !admins.includes(me.email.toLowerCase())) return send({ error: "Not an admin account", admin: false }, 403);
+    return send(await adminStats(env, now));
+  }
   if (path === "/me" && method === "POST") {
     const b = await body(), name = String(b.username || "").trim();
     const why = usernameProblem(name);
@@ -272,6 +294,9 @@ async function account(req, env, url, send) {
       env.DB.prepare("DELETE FROM follows WHERE follower_id = ? OR followee_id = ?").bind(me.id, me.id),
       env.DB.prepare("DELETE FROM reports WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM ranks WHERE user_id = ?").bind(me.id),
+      env.DB.prepare("DELETE FROM events WHERE user_id = ?").bind(me.id),
+      env.DB.prepare("DELETE FROM active_days WHERE user_id = ?").bind(me.id),
+      env.DB.prepare("INSERT INTO events (at, kind, user_id) VALUES (?, 'delete', NULL)").bind(now),
       env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM users WHERE id = ?").bind(me.id),
     ]);
@@ -545,12 +570,40 @@ async function settleSome(env, now = Date.now()) {
   return done.filter(([, m]) => m != null).length;
 }
 
+// ===================================================================== admin
+const dayOf = (ms) => { const p = Object.fromEntries(ET.formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; };
+async function adminStats(env, now) {
+  const q = (sql, ...a) => env.DB.prepare(sql).bind(...a).all().then((x) => x.results);
+  const D = 864e5, since = now - 30 * D, first = dayOf(since + D);
+  const [[t], [c], joins, active, signins, events, people, feedback, reports] = await Promise.all([
+    q(`SELECT count(*) users, sum(username IS NOT NULL AND adult_at IS NOT NULL) ready, sum(created_at > ?) new1, sum(created_at > ?) new7, sum(created_at > ?) new30,
+        sum(seen_at > ?) act1, sum(seen_at > ?) act7, sum(seen_at > ?) act30, (SELECT count(DISTINCT user_id) FROM user_data) saving FROM users`, now - D, now - 7 * D, since, now - D, now - 7 * D, since),
+    q(`SELECT (SELECT count(*) FROM posts) posts, (SELECT count(*) FROM posts WHERE at > ?) posts7, (SELECT count(*) FROM comments) comments, (SELECT count(*) FROM likes) likes,
+        (SELECT count(*) FROM follows) follows, (SELECT count(*) FROM feedback) feedback, (SELECT count(*) FROM reports) reports, (SELECT count(*) FROM ranks WHERE price IS NOT NULL) ranked`, now - 7 * D),
+    q("SELECT created_at at FROM users WHERE created_at > ?", since),
+    q("SELECT day, count(*) n FROM active_days WHERE day >= ? GROUP BY day", first),
+    q("SELECT at FROM events WHERE kind IN ('signin', 'signup') AND at > ? LIMIT 50000", since),
+    q("SELECT e.at, e.kind, u.username, u.name FROM events e LEFT JOIN users u ON u.id = e.user_id ORDER BY e.at DESC LIMIT 150"),
+    q(`SELECT u.username, u.name, u.created_at, u.seen_at, (SELECT count(*) FROM posts WHERE user_id = u.id) posts,
+        (SELECT count(*) FROM active_days WHERE user_id = u.id) days FROM users u ORDER BY u.created_at DESC LIMIT 300`),
+    q("SELECT at, kind, message, email, username FROM feedback ORDER BY at DESC LIMIT 100"),
+    q(`SELECT r.at, r.reason, u.username reporter, r.post_id, r.comment_id, p.name post_name, pu.username post_by, cm.body comment, cu.username comment_by
+        FROM reports r JOIN users u ON u.id = r.user_id LEFT JOIN posts p ON p.id = r.post_id LEFT JOIN users pu ON pu.id = p.user_id
+        LEFT JOIN comments cm ON cm.id = r.comment_id LEFT JOIN users cu ON cu.id = cm.user_id ORDER BY r.at DESC LIMIT 100`),
+  ]);
+  // the last 30 days, oldest first, in US Eastern days
+  const days = Array.from({ length: 30 }, (_, i) => dayOf(now - (29 - i) * D));
+  const count = (rows) => { const m = {}; rows.forEach((r) => { const d = dayOf(r.at); m[d] = (m[d] || 0) + 1; }); return days.map((d) => m[d] || 0); };
+  const act = Object.fromEntries(active.map((r) => [r.day, r.n]));
+  return { at: now, totals: t, content: c, days, joins: count(joins), active: days.map((d) => act[d] || 0), signins: count(signins), events, people, feedback, reports };
+}
+
 function usernameProblem(n) {
   if (!/^[A-Za-z0-9_]{3,20}$/.test(n)) return "Use 3 to 20 letters, numbers or underscores.";
   if (RESERVED.has(n.toLowerCase())) return "That name is reserved.";
   return "";
 }
-const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data", "/feedback", "/feed", "/profile", "/leaderboard", ...SOCIAL_WRITES]);
+const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data", "/feedback", "/feed", "/profile", "/leaderboard", "/admin", ...SOCIAL_WRITES]);
 
 export default {
   // Cron Trigger (Worker › Settings › Trigger events): settles ranked parlays
