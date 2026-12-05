@@ -27,6 +27,7 @@ window.PASocial = function (S) {
   async function api(path, body) {
     const r = await fetch(API + path, body ? { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { credentials: "include" });
     const d = await r.json().catch(() => ({}));
+    if (r.status === 403 && d.terms) window.PAAccount?.signIn?.();   // hasn't agreed to the Terms yet: ask now
     if (!r.ok) throw Object.assign(new Error(d.error || "Something went wrong. Try again."), { status: r.status });
     return d;
   }

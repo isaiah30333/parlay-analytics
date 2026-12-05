@@ -1612,3 +1612,6 @@ span.ph-new { display: flex; gap: 8px; }
 .so-find-res .so-who { flex: 1; min-width: 0; }
 .so-find-res .so-find-none { display: block; }
 .so-find-go a { font-size: .9rem; }
+
+/* links to the Terms and Privacy policy in the account windows */
+.acct-form a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }

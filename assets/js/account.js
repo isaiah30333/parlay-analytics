@@ -148,6 +148,7 @@
   }));
 
   async function signIn() {
+    if (meta.user?.ready && meta.user.terms === false) return terms();
     open("Sign in", `<p>Sign in to keep your parlays, bets and dashboards on every device. Accounts are free.</p>
       <div class="acct-google" id="acctGoogle"><span class="muted small">Loading Google…</span></div>
       <p class="mn-err" role="alert"></p>
@@ -171,12 +172,33 @@
     } catch (_) { err("Google's sign-in didn't load. Check your connection, or turn off anything blocking accounts.google.com, then try again."); }
   }
 
+  // the Terms and Privacy policy sit next to index.html on every page
+  const legal = `<a href="terms.html" target="_blank" rel="noopener">Terms of service</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>`;
+  // accounts made before anyone was asked: agree once, then carry on
+  let askedTerms = false;
+  function terms() {
+    askedTerms = true;
+    open("Terms and privacy", `<form class="acct-form" novalidate>
+      <p>Before you keep posting, liking and chatting, please read and agree to the ${legal}. They cover what the site is (research, not betting advice), the 21+ rule, what's public on Social, and how your data is kept and deleted.</p>
+      <label class="acct-check"><input type="checkbox" name="agree"> <span>I agree to the ${legal}</span></label>
+      <p class="mn-err" role="alert"></p>
+      <footer><button type="button" class="btn btn-ghost btn-sm" data-acct-close>Not now</button><button type="submit" class="btn btn-sm">Agree</button></footer></form>`);
+    const f = $("form", dlg);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!f.agree.checked) { $(".mn-err", dlg).textContent = "Tick the box to agree."; return; }
+      try { const { user: nu } = await send("/me/terms", { agree: true }); meta.user = { ...meta.user, ...nu }; saveMeta(); dlg.close(); toast("Thanks. You're all set."); }
+      catch (x) { $(".mn-err", dlg).textContent = x.message; }
+    };
+  }
+
   function profile(isNew) {
     const u = meta.user || {};
     open(isNew ? "Pick a username" : "Your profile", `<form class="acct-form" novalidate>
       <label class="fld"><span>Username</span><input class="input" name="username" value="${esc(u.username || "")}" autocomplete="username" spellcheck="false" maxlength="20" required placeholder="e.g. sharpshooter_23"></label>
       <p class="muted small acct-hint" id="acctHint">3 to 20 letters, numbers or underscores. Other people will see this name when you share a parlay.</p>
       ${u.ready ? "" : `<label class="acct-check"><input type="checkbox" name="adult"> <span>I'm 21 or older</span></label>`}
+      ${u.terms ? "" : `<label class="acct-check"><input type="checkbox" name="terms"> <span>I agree to the ${legal}</span></label>`}
       <p class="mn-err" role="alert"></p>
       <footer>${isNew ? '<button type="button" class="btn btn-ghost btn-sm" data-acct-cancel>Cancel</button>' : '<button type="button" class="btn btn-ghost btn-sm" data-acct-close>Cancel</button>'}<button type="submit" class="btn btn-sm">${isNew ? "Continue" : "Save"}</button></footer></form>`, !isNew);
     const f = $("form", dlg), hint = $("#acctHint", dlg), err = (m) => { $(".mn-err", dlg).textContent = m; };
@@ -196,8 +218,9 @@
       const name = f.username.value.trim();
       if (!/^[A-Za-z0-9_]{3,20}$/.test(name)) return err("Use 3 to 20 letters, numbers or underscores.");
       if (f.adult && !f.adult.checked) return err("You need to be 21 or older to make an account.");
+      if (f.terms && !f.terms.checked) return err("Agree to the Terms of service and Privacy policy to continue.");
       try {
-        const { user: nu } = await send("/me", { username: name, adult: f.adult ? f.adult.checked : true });
+        const { user: nu } = await send("/me", { username: name, adult: f.adult ? f.adult.checked : true, terms: f.terms ? f.terms.checked : true });
         meta.user = nu; saveMeta(); drawButton();
         onClose = null;
         if (isNew) firstSync(); else { dlg.close(); toast("Saved"); }
@@ -279,7 +302,8 @@
   // once a page: is this account still here, renamed, or an admin?
   function refreshUser() {
     if (!user()) return;
-    api("/me").then(({ user: u }) => { if (!u || !meta.user) return; const was = JSON.stringify(meta.user); meta.user = { ...meta.user, ...u }; if (JSON.stringify(meta.user) !== was) { saveMeta(); drawButton(); } })
+    api("/me").then(({ user: u }) => { if (!u || !meta.user) return; const was = JSON.stringify(meta.user); meta.user = { ...meta.user, ...u }; if (JSON.stringify(meta.user) !== was) { saveMeta(); drawButton(); }
+      if (u.ready && u.terms === false && !askedTerms && !sessionStorage.getItem("pa-terms-later")) { sessionStorage.setItem("pa-terms-later", "1"); terms(); } })
       .catch((e) => { if (e.status === 401) lost(); });
   }
   function menu(show) {

@@ -24,7 +24,8 @@
    POST /auth/google  {credential}               check Google's sign-in token, start a session
    POST /auth/signout                            end this session
    GET  /me                                      who is signed in
-   POST /me  {username, adult}                   pick a username and confirm 21+
+   POST /me  {username, adult, terms}            pick a username, confirm 21+ and agree to the Terms and Privacy policy
+   POST /me/terms                                agree to the Terms and Privacy policy (accounts made before they were asked)
    POST /me/delete                               delete the account and everything saved
    GET  /username?name=x                         is a username free
    GET  /data                                    when each saved item last changed
@@ -160,6 +161,7 @@ const COLUMNS = [
   ["ALTER TABLE posts ADD COLUMN topic TEXT", "CREATE INDEX IF NOT EXISTS posts_topic ON posts(topic COLLATE NOCASE, at)"],
   ["ALTER TABLE comments ADD COLUMN parent_id TEXT"],   // a reply: the comment it answers
   ["ALTER TABLE reports ADD COLUMN chat_id TEXT"],      // a reported chat message
+  ["ALTER TABLE users ADD COLUMN terms_at INTEGER"],    // when they agreed to the Terms and Privacy policy
 ];
 const FEEDBACK_KINDS = new Set(["idea", "bug", "other"]);
 let schemaReady = null;
@@ -213,7 +215,7 @@ const cleanId = (v) => String(v || "").trim().replace(/^["']|["']$/g, "").trim()
 const SITE_CLIENT_ID = "473768009863-ov0n4cs3u4vmjvjkn3d84dtb08gdj33p.apps.googleusercontent.com";
 
 const isAdmin = (env, u) => !!u?.email && String(env.ADMIN_EMAILS || "").toLowerCase().split(/[\s,]+/).filter(Boolean).includes(u.email.toLowerCase());
-const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, picture: u.picture, email: u.email, ready: !!(u.username && u.adult_at) });
+const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, picture: u.picture, email: u.email, ready: !!(u.username && u.adult_at), terms: !!u.terms_at });
 const cookieOf = (req) => (req.headers.get("Cookie") || "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === COOKIE)?.[1] || "";
 const setCookie = (v, days) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${Math.round(days * 86400)}`;
 
@@ -300,11 +302,17 @@ async function account(req, env, url, send) {
     const why = usernameProblem(name);
     if (why) return send({ error: why }, 400);
     if (b.adult !== true) return send({ error: "You need to be 21 or older to use an account." }, 400);
+    if (!me.terms_at && b.terms !== true) return send({ error: "Agree to the Terms of service and Privacy policy to make an account." }, 400);
     const taken = await env.DB.prepare("SELECT id FROM users WHERE username = ? AND id != ?").bind(name, me.id).first();
     if (taken) return send({ error: "Someone already has that name." }, 409);
-    try { await env.DB.prepare("UPDATE users SET username = ?, adult_at = COALESCE(adult_at, ?) WHERE id = ?").bind(name, now, me.id).run(); }
+    try { await env.DB.prepare("UPDATE users SET username = ?, adult_at = COALESCE(adult_at, ?), terms_at = COALESCE(terms_at, ?) WHERE id = ?").bind(name, now, now, me.id).run(); }
     catch (_) { return send({ error: "Someone already has that name." }, 409); }   // two people picked it at the same moment
-    return send({ user: { ...publicUser({ ...me, username: name, adult_at: me.adult_at || now }), admin: isAdmin(env, me) } });
+    return send({ user: { ...publicUser({ ...me, username: name, adult_at: me.adult_at || now, terms_at: me.terms_at || now }), admin: isAdmin(env, me) } });
+  }
+  if (path === "/me/terms" && method === "POST") {
+    if ((await body()).agree !== true) return send({ error: "Tick the box to agree." }, 400);
+    await env.DB.prepare("UPDATE users SET terms_at = COALESCE(terms_at, ?) WHERE id = ?").bind(now, me.id).run();
+    return send({ user: { ...publicUser({ ...me, terms_at: me.terms_at || now }), admin: isAdmin(env, me) } });
   }
   if (path === "/me/delete" && method === "POST") {
     await env.DB.batch([
@@ -332,6 +340,7 @@ async function account(req, env, url, send) {
 
   if (SOCIAL_WRITES.has(path) && method === "POST") {
     if (!me.username || !me.adult_at) return send({ error: "Pick a username first." }, 403);
+    if (!me.terms_at) return send({ error: "Agree to the Terms of service and Privacy policy first.", terms: true }, 403);
     return social(req, env, url, send, me);
   }
 
@@ -710,7 +719,7 @@ function usernameProblem(n) {
   if (RESERVED.has(n.toLowerCase())) return "That name is reserved.";
   return "";
 }
-const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data", "/feedback", "/feed", "/topics", "/profile", "/users", "/leaderboard", "/admin", ...SOCIAL_WRITES]);
+const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/me/terms", "/username", "/data", "/feedback", "/feed", "/topics", "/profile", "/users", "/leaderboard", "/admin", ...SOCIAL_WRITES]);
 
 export default {
   // Cron Trigger (Worker › Settings › Trigger events): settles ranked parlays

@@ -29,7 +29,9 @@ window.SITE = {
   heroImage: "assets/img/stadium-plain.jpg",
   heroCredit: null,   // the site's own artwork
 
-  fonts: { heading: "Instrument Sans", body: "Inter", mono: "JetBrains Mono" },
+  // fonts are served from the site itself (assets/css/fonts.css), so nothing loads from Google Fonts.
+  // Left empty on purpose: anything named here would be fetched from fonts.googleapis.com.
+  fonts: {},
 
   tickerTape: [],
 
