@@ -59,7 +59,7 @@
 
       <div class="ad-two">
         <section><h2 class="an-h">Recent activity</h2><div class="card ad-list">${d.events.length ? d.events.map((e) => `<div class="ad-ev ad-${esc(e.kind)}"><span class="ad-dot" aria-hidden="true"></span><span>${e.kind === "delete" ? "Someone deleted their account" : `${who(e)} ${KIND[e.kind] || esc(e.kind)}`}</span><time class="muted">${when(e.at)}</time></div>`).join("") : `<p class="muted pad">Nothing yet. Sign-ins show up here from now on.</p>`}</div></section>
-        <section><h2 class="an-h">Social</h2><div class="ad-tiles ad-tiles-sm">${tile(n(c.posts), "posts", `${n(c.posts7)} this week`)}${tile(n(c.ranked), "ranked parlays")}${tile(n(c.comments), "comments")}${tile(n(c.likes), "likes")}${tile(n(c.follows), "follows")}${tile(n(c.reports), "reports")}</div></section>
+        <section><h2 class="an-h">Social</h2><div class="ad-tiles ad-tiles-sm">${tile(n(c.posts), "posts", `${n(c.posts7)} this week`)}${tile(n(c.ranked), "ranked parlays")}${tile(n(c.tails), "tails")}${tile(n(c.comments), "comments")}${tile(n(c.likes), "likes")}${tile(n(c.follows), "follows")}${tile(n(c.reports), "reports")}</div></section>
       </div>
 
       <h2 class="an-h">Feedback <span class="muted">${n(c.feedback)}</span></h2>

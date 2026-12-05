@@ -3378,7 +3378,7 @@
   const fb = window.PAFeedback({ $, esc, toast });
   const addSlip = (sl) => { const x = { id: uid(), ...sl }; state.slips.push(x); state.active = x.id; save(); renderAll(); refresh(); };
   const soc = window.PASocial({ $, esc, toast, nav, legPic, slipTitle, legMini, slipStatus, combined, fmtOdds, money, addSlip,
-    game: (leg) => games[gameKey(leg)], view: () => view, changed: () => refresh(),
+    game: (leg) => games[gameKey(leg)], view: () => view, changed: () => refresh(), slips: () => state.slips,
     gameHref: (sk, path, id) => ext.gameHref(sk, leagueIdx(window.sportByKey(sk), path), id),
     posted: (sl, id) => { sl.posted = id; save(); renderAll(); },
     unposted: (id) => { state.slips.forEach((sl) => { if (sl.posted === id) delete sl.posted; }); save(); },

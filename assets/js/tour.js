@@ -13,7 +13,7 @@ window.PATour = function (S) {
   const acct = () => !!window.SITE?.googleClientId;
   const ifAcct = (h) => () => (acct() ? h : "");
   const STEPS = [
-    { go: "#home", title: "Welcome to BettorsData", text: "Research and build your parlays here, share them with other bettors, then place them with your own sportsbook. This site never takes a bet. It's built with its community, so tell us what you want to see." },
+    { go: "#home", title: "Welcome to BettorsData", text: "Research and build your parlays here, then place them with your own sportsbook. This site never takes a bet. It's built on one idea: everyone wins against the house when bettors share what works. So share your picks, and tell us what you want to see." },
     { go: "#home", at: ".hm-hero .ask", title: "Ask it anything", text: "Type a player, a team or a question, like “Curry stats against the Lakers”. You get the answer with the games behind it." },
     { go: "#home", at: "#tabBar .tabbar-in", title: "Pick a sport", text: "Every sport has its own tab. Slide sideways on a phone to see them all." },
     { go: () => "#" + sport(), at: "#board .match", title: "Tap a line to add it", text: "Tap any spread, moneyline or total to put it in a parlay. Tap it again to take it off. Tap anywhere else on the game to open it." },
@@ -22,7 +22,7 @@ window.PATour = function (S) {
     { go: () => match, at: ".px", wait: 2, title: "Find the best price", text: "The same bet pays differently at each sportsbook. The best one is marked." },
     { go: () => match, at: ".gm-tabs", title: "Everything about this match", text: "Hot players, props and news for just these two teams. In Props, every line shows the case for and against it." },
     { go: "#parlays", at: ".ph-row", title: "Your parlays", text: "Follow every leg live here. Copy a slip in from a screenshot, tap Place it to open a parlay at your sportsbook, or tap Post to share it." },
-    { go: ifAcct("#social"), acct: true, at: ".page-head .seg", title: "Social", text: "See the parlays other bettors post, each one graded live from the real games. Like, comment and follow the people whose picks you trust." },
+    { go: ifAcct("#social"), acct: true, at: ".page-head .seg", title: "Social", text: "Post anything: a pick, a strategy, a result or a question. Add a topic like “Broncos vs Chiefs” so others find it, and attach a parlay if you like. Tap Tail to copy someone's parlay. Parlays are graded live from the real games." },
     { go: ifAcct("#social/leaderboard"), acct: true, at: ".so-bnav", wait: 6, title: "The weekly leaderboard", text: "Who's winning this week, by % return and by dollars won. We record the market price when a parlay is posted, so no one can make up their odds." },
     { go: "#money", at: '.tab[data-tab="money"]', title: "Track your money", text: "Log the bets you really place to see your profit, which legs busted a parlay, and your deposits kept apart from your winnings. Set a monthly loss limit too." },
     { go: "#money/accounts", at: ".mn-first, .mn-apps", title: "Add your betting apps", text: "Pick the apps you use, like FanDuel or DraftKings. You'll see what works with each one, and their links come first when you place a parlay." },

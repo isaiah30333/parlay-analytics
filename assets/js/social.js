@@ -1,5 +1,10 @@
 /* =====================================================================
-   SOCIAL — #social (everyone's public parlays), #social/following, and
+   SOCIAL — built around one idea: everyone wins against the house when
+   bettors share what works, out in the open. Anyone signed in can post
+   anything (a pick, a strategy, a result, a question), with a topic like
+   "Broncos vs Chiefs" and, if they like, a parlay attached that others can
+   tail (copy) with one tap.
+   #social (everyone's posts), #social/t/<topic>, #social/following, and
    #social/leaderboard (the week's % and $ boards), and #u/<username>
    profiles. Likes, comments, follows, reports.
    Leaderboard prices are the server's own, looked up when a parlay is
@@ -28,12 +33,24 @@ window.PASocial = function (S) {
   const signedIn = () => { if (me()) return true; window.PAAccount?.signIn?.(); return false; };
 
   // ------------------------------------------------------------ what's on screen
-  const ui = { mode: "all", user: "", lists: {}, profiles: {}, open: {}, comments: {}, busy: {}, menu: "", week: "", board: "pct" };
-  const key = () => (ui.mode === "user" ? "u:" + ui.user : ui.mode === "board" ? "board:" + (ui.week || "now") : ui.mode);
+  const ui = { mode: "all", user: "", topic: "", lists: {}, profiles: {}, open: {}, comments: {}, busy: {}, menu: "", week: "", board: "pct", trending: null };
+  const key = () => (ui.mode === "user" ? "u:" + ui.user : ui.mode === "topic" ? "t:" + ui.topic.toLowerCase() : ui.mode === "board" ? "board:" + (ui.week || "now") : ui.mode);
+  const topicHref = (t) => "#social/t/" + encodeURIComponent(t);
+  // topics anyone can pick; trending ones and the games in your parlays are added to these
+  const STARTERS = ["Follow my parlay", "Strategy", "Results", "Question", "Bankroll", "Player props"];
+  const feedPath = (before) => ui.mode === "user" ? `/profile?name=${encodeURIComponent(ui.user)}${before ? "&before=" + before : ""}`
+    : `/feed?mode=${ui.mode === "following" ? "following" : "all"}${ui.mode === "topic" ? "&topic=" + encodeURIComponent(ui.topic) : ""}${before ? "&before=" + before : ""}`;
+  function trending() {
+    if (ui.trending && Date.now() - ui.trending.at < 120000) return ui.trending.list;
+    ui.trending = { at: Date.now(), list: ui.trending?.list || [] };
+    api("/topics").then((d) => { ui.trending.list = d.topics; S.changed(); }).catch(() => {});
+    return ui.trending.list;
+  }
   function route(h) {
     let m;
     if (h === "#social" || h === "#social/following") { ui.mode = h.endsWith("following") ? "following" : "all"; return true; }
     if (h === "#social/leaderboard") { ui.mode = "board"; return true; }
+    if ((m = h.match(/^#social\/t\/(.+)$/))) { try { ui.topic = decodeURIComponent(m[1]).slice(0, 40); } catch (_) { return false; } ui.mode = "topic"; return true; }
     if ((m = h.match(/^#u\/([A-Za-z0-9_]{3,20})$/))) { ui.mode = "user"; ui.user = m[1]; return true; }
     return false;
   }
@@ -48,8 +65,7 @@ window.PASocial = function (S) {
       return;
     }
     const list = (ui.lists[k] = { posts: ui.lists[k]?.posts || [], loading: true });
-    const path = ui.mode === "user" ? "/profile?name=" + encodeURIComponent(ui.user) : "/feed?mode=" + ui.mode;
-    api(path).then((d) => { list.posts = d.posts; list.more = d.posts.length === 20; if (d.user) ui.profiles[ui.user] = d.user; S.changed(); })
+    api(feedPath()).then((d) => { list.posts = d.posts; list.more = d.posts.length === 20; if (d.user) ui.profiles[ui.user] = d.user; S.changed(); })
       .catch((e) => { list.err = e.status === 404 ? e.message : "Couldn't load posts. Try again in a minute."; })
       .finally(() => { list.loading = false; draw(); });
   }
@@ -57,8 +73,7 @@ window.PASocial = function (S) {
     const list = ui.lists[key()], last = list?.posts.at(-1);
     if (!last || list.loading) return;
     list.loading = true; draw();
-    const path = ui.mode === "user" ? `/profile?name=${encodeURIComponent(ui.user)}&before=${last.at}` : `/feed?mode=${ui.mode}&before=${last.at}`;
-    api(path).then((d) => { list.posts.push(...d.posts); list.more = d.posts.length === 20; S.changed(); }).catch(() => toast("Couldn't load more."))
+    api(feedPath(last.at)).then((d) => { list.posts.push(...d.posts); list.more = d.posts.length === 20; S.changed(); }).catch(() => toast("Couldn't load more."))
       .finally(() => { list.loading = false; draw(); });
   }
   // legs of the posts on screen, so app.js loads their games and grades them live
@@ -85,8 +100,13 @@ window.PASocial = function (S) {
         <div class="head-row"><a class="btn btn-ghost btn-sm" href="#social">‹ Social</a></div>`;
     }
     const u = me();
+    if (ui.mode === "topic") return `<div class="ph-row"><h1 class="h-page so-topic-h"><span aria-hidden="true">#</span>${esc(ui.topic)}</h1></div>
+      <p class="so-mission">Everything posted about ${esc(ui.topic)}.</p><div class="head-row"><a class="btn btn-ghost btn-sm" href="#social">‹ All posts</a></div>`;
+    const tr = ui.mode === "board" ? [] : trending();
     return `<div class="ph-row"><h1 class="h-page">Social</h1>${u ? `<a class="btn btn-ghost btn-sm so-mine" href="#u/${esc(u.username)}">My profile</a>` : ""}</div>
-      <div class="head-row"><div class="seg" role="tablist" aria-label="Social">${TABS.map(([k, l, h]) => `<button type="button" role="tab" data-so-tab="${h}" aria-selected="${ui.mode === k}">${l}</button>`).join("")}</div></div>`;
+      <p class="so-mission"><b>Everyone wins against the house.</b> Share the picks, strategies and results that work for you. The more we share in the open, the better we all bet.</p>
+      <div class="head-row"><div class="seg" role="tablist" aria-label="Social">${TABS.map(([k, l, h]) => `<button type="button" role="tab" data-so-tab="${h}" aria-selected="${ui.mode === k}">${l}</button>`).join("")}</div></div>
+      ${tr.length ? `<div class="so-trend" aria-label="Trending topics"><span>Trending</span>${tr.slice(0, 8).map((t) => `<a class="so-chip" href="${topicHref(t.topic)}">#${esc(t.topic)}<em>${t.n}</em></a>`).join("")}</div>` : ""}`;
   }
 
   function legRow(leg, res) {
@@ -99,24 +119,25 @@ window.PASocial = function (S) {
       <span class="tk-right">${res.cls === "pending" ? "" : `<span class="pill ${res.cls}">${esc(res.label)}</span>`}<span class="mono tk-odds">${leg.odds != null ? fmtOdds(leg.odds) : "—"}</span></span></a></li>`;
   }
   function postHTML(p) {
-    const st = slipStatus(p.legs), price = p.odds != null ? { am: p.odds } : combined(p.legs);
+    const hasSlip = p.legs.length > 0;
+    const st = hasSlip ? slipStatus(p.legs) : { cls: "text", title: "", results: [] }, price = !hasSlip ? null : p.odds != null ? { am: p.odds } : combined(p.legs);
     const dec = price ? (price.am > 0 ? 1 + price.am / 100 : 1 + 100 / -price.am) : null;
     const open = !!ui.open[p.id], cm = ui.comments[p.id], u = me();
     return `<article class="card so-post is-${st.cls}" data-post="${esc(p.id)}">
       <header class="so-top"><a class="so-who" href="#u/${esc(p.username)}">${avatar(p.username)}<b>${esc(p.username)}</b></a><span class="muted small">· ${ago(p.at)}</span>
-        <span class="so-spacer"></span><span class="pill ${st.cls}">${esc(st.title)}</span>
+        <span class="so-spacer"></span>${hasSlip ? `<span class="pill ${st.cls}">${esc(st.title)}</span>` : ""}
         <span class="so-more"><button type="button" class="icon-btn so-dots" data-so-menu="${esc(p.id)}" aria-label="More" aria-expanded="${ui.menu === p.id}">⋯</button>
           ${ui.menu === p.id ? `<span class="so-menu card">${p.mine ? `<button type="button" data-so-del="${esc(p.id)}">Take this post down</button>` : `<button type="button" data-so-report="${esc(p.id)}">Report post</button>`}</span>` : ""}</span></header>
-      ${p.caption ? `<p class="so-cap">${esc(p.caption)}</p>` : ""}
-      <div class="so-slip"><div class="so-slip-h"><b>${esc(p.name)}</b><span class="muted small">${p.legs.length} leg${p.legs.length === 1 ? "" : "s"}</span><span class="so-spacer"></span>
+      ${p.topic ? `<a class="so-chip so-tag" href="${topicHref(p.topic)}">#${esc(p.topic)}</a>` : ""}${p.caption ? `<p class="so-cap${hasSlip ? "" : " so-body"}">${esc(p.caption)}</p>` : ""}
+      ${!hasSlip ? "" : `<div class="so-slip"><div class="so-slip-h"><b>${esc(p.name)}</b><span class="muted small">${p.legs.length} leg${p.legs.length === 1 ? "" : "s"}</span><span class="so-spacer"></span>
         <b class="mono">${price ? fmtOdds(price.am) : "—"}</b>${p.stake != null && dec ? `<span class="muted small">${money(p.stake)} to win ${money(p.stake * dec - p.stake)}</span>` : ""}</div>
         <ol class="tk-legs">${p.legs.map((l, i) => legRow(l, st.results[i])).join("")}</ol>
         ${p.rank?.price != null ? `<p class="so-rank"><a href="#social/leaderboard">Ranked</a> at <b class="mono">${fmtOdds(p.rank.price)}</b>, the market price when posted${p.rank.result ? ` · <span class="pill ${p.rank.result === "won" ? "won" : p.rank.result === "lost" ? "lost" : "push"}">${p.rank.result === "won" ? "Won" : p.rank.result === "lost" ? "Lost" : "Push"}</span>` : ""}</p>`
-          : p.rank?.why ? `<p class="so-rank muted">Not ranked: ${esc(p.rank.why)}</p>` : ""}</div>
+          : p.rank?.why ? `<p class="so-rank muted">Not ranked: ${esc(p.rank.why)}</p>` : ""}</div>`}
       <footer class="so-foot">
         <button type="button" class="so-act ${p.liked ? "on" : ""}" data-so-like="${esc(p.id)}" aria-pressed="${p.liked}" aria-label="${p.liked ? "Unlike" : "Like"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>${p.likes || ""}</span></button>
         <button type="button" class="so-act" data-so-comments="${esc(p.id)}" aria-expanded="${open}" aria-label="Comments"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4 3.5V17H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg><span>${p.comments || ""}</span></button>
-        <span class="so-spacer"></span><button type="button" class="link-btn" data-so-copy="${esc(p.id)}">Copy to my parlays</button></footer>
+        <span class="so-spacer"></span>${p.tails ? `<span class="muted small">${p.tails} tailing</span>` : ""}${p.mine || !hasSlip ? "" : `<button type="button" class="btn btn-sm ${p.tailed ? "btn-ghost" : ""}" data-so-copy="${esc(p.id)}" title="Copy this parlay to My Parlays">${p.tailed ? "Tailed ✓" : "Tail"}</button>`}</footer>
       ${open ? `<div class="so-cms">${!cm || cm.loading ? `<p class="muted small">Loading comments…</p>` : cm.err ? `<p class="muted small">${esc(cm.err)}</p>`
         : `${cm.list.length ? `<ul>${cm.list.map((c) => `<li><a href="#u/${esc(c.username)}">${avatar(c.username, "so-av-sm")}</a><div><p><a class="so-cname" href="#u/${esc(c.username)}">${esc(c.username)}</a> <span class="muted small">${ago(c.at)}</span></p><p class="so-cbody">${esc(c.body)}</p></div>
             <span class="so-cact">${c.canDelete ? `<button type="button" class="link-btn danger-link" data-so-cdel="${esc(c.id)}" data-post-id="${esc(p.id)}">Delete</button>` : u ? `<button type="button" class="link-btn" data-so-creport="${esc(c.id)}">Report</button>` : ""}</span></li>`).join("")}</ul>` : `<p class="muted small">No comments yet.</p>`}
@@ -155,18 +176,58 @@ window.PASocial = function (S) {
         <p>A parlay counts in the week it settles. Weeks start Monday. Taking a post down after its first game starts doesn't remove its result.</p></details>`;
   }
 
+  // ------------------------------------------------------------ writing a post (top of the feed)
+  const attachable = () => (S.slips?.() || []).filter((sl) => sl.legs.length && !sl.done && !sl.posted);
+  function composer() {
+    const u = me();
+    if (ui.mode === "following" || ui.mode === "user" && !ui.profiles[ui.user]?.isMe) return "";
+    if (!u) return `<div class="card so-new so-new-out"><p><b>What's working for you?</b> <button type="button" class="link-btn" data-acct="signin">Sign in</button> to share a pick, a strategy or a question.</p></div>`;
+    const mine = attachable();
+    const games = [...new Set((S.slips?.() || []).flatMap((sl) => sl.legs.map((l) => l.matchup)).filter(Boolean))].slice(0, 12);
+    const opts = [...new Set([...(ui.mode === "topic" ? [ui.topic] : []), ...(ui.trending?.list || []).map((t) => t.topic), ...STARTERS, ...games])];
+    return `<form class="card so-new" id="soNew" novalidate>
+      <textarea class="input" name="caption" rows="3" maxlength="${2000}" placeholder="Share a pick, a strategy, a result or a question" aria-label="Your post"></textarea>
+      <div class="so-new-row">
+        <input class="input" name="topic" list="soTopics" maxlength="40" placeholder="Topic, like Broncos vs Chiefs" aria-label="Topic (optional)" value="${ui.mode === "topic" ? esc(ui.topic) : ""}">
+        <select class="input" name="slip" aria-label="Attach a parlay"><option value="">No parlay attached</option>${mine.map((sl) => `<option value="${esc(sl.id)}">${esc(sl.name)} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}</option>`).join("")}</select>
+        <button type="submit" class="btn btn-sm">Post</button></div>
+      <label class="acct-check so-stake" hidden><input type="checkbox" name="showStake"> <span>Show my stake. Needed for the $ leaderboard; up to $1,000 counts.</span></label>
+      <p class="mn-err" role="alert"></p>
+      <datalist id="soTopics">${opts.map((t) => `<option value="${esc(t)}">`).join("")}</datalist></form>`;
+  }
+  const startedMsg = (sl) => { const n = sl.legs.filter((l) => { const g = game(l); return g && !g.error && g.state !== "pre"; }).length; return !n ? "" : n === sl.legs.length ? "Those games have started. Attach parlays before the first game starts." : "A game in that parlay has started. Attach parlays before the first game starts."; };
+  async function submitNew(f) {
+    const err = (m) => { f.querySelector(".mn-err").textContent = m; }, caption = f.caption.value.trim(), sl = (S.slips?.() || []).find((x) => x.id === f.slip.value);
+    if (!sl && caption.length < 2) return err("Write something first, or attach a parlay.");
+    if (sl && startedMsg(sl)) return err(startedMsg(sl));
+    const c = sl ? combined(sl.legs) : null;
+    f.querySelector('[type="submit"]').disabled = true; err("");
+    try {
+      const { id, rank } = await api("/posts", { caption, topic: f.topic.value, ...(sl ? { name: sl.name, legs: sl.legs, stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, showStake: f.showStake.checked } : {}) });
+      if (sl) S.posted(sl, id);
+      fresh(); ui.trending = null; f.reset(); render();
+      toast(!sl ? "Posted" : rank?.price != null ? `Posted and ranked at ${fmtOdds(rank.price)}` : "Posted. Not ranked: see the post for why");
+    } catch (x) { err(x.message); f.querySelector('[type="submit"]').disabled = false; }
+  }
+
   function draw() {
     const el = $("#socialView");
     if (!el || S.view() !== "social") return;
     const list = ui.lists[key()];
     if (!list) { load(); return draw(); }
-    if (ui.mode === "board") return drawBoard(el, list);
+    if (ui.mode === "board") { el.dataset.ck = ""; return drawBoard(el, list); }
     const empty = ui.mode === "following" ? (list.need ? `<p><button type="button" class="link-btn" data-acct="signin">Sign in</button> to see posts from people you follow.</p>` : `<p>Posts from people you follow show up here. Find people in the <a href="#social">Feed</a> and tap their name.</p>`)
-      : ui.mode === "user" ? `<p>${ui.profiles[ui.user]?.isMe ? "You haven't posted a parlay yet. Press Post on any parlay in My Parlays." : "No public parlays yet."}</p>`
-      : `<p>No one has posted yet. Press <b>Post</b> on one of your parlays to be first.</p>`;
-    el.innerHTML = list.err ? `<p class="muted pad">${esc(list.err)}</p>`
+      : ui.mode === "user" ? `<p>${ui.profiles[ui.user]?.isMe ? "You haven't posted yet. Write something above, or press Post on any parlay in My Parlays." : "No posts yet."}</p>`
+      : ui.mode === "topic" ? `<p>Nothing about ${esc(ui.topic)} yet. Be the first.</p>`
+      : `<p>No one has posted yet. Be the first: share a pick, a strategy or a question.</p>`;
+    const feed = list.err ? `<p class="muted pad">${esc(list.err)}</p>`
       : !list.posts.length ? (list.loading ? `<p class="muted pad">Loading…</p>` : `<div class="so-empty muted">${empty}</div>`)
       : `<div class="so-list">${list.posts.map(postHTML).join("")}</div>${list.more ? `<div class="so-morebox"><button type="button" class="btn btn-ghost btn-sm" data-so-more ${list.loading ? "disabled" : ""}>${list.loading ? "Loading…" : "Show more"}</button></div>` : ""}`;
+    // the post box is drawn once per view, so a redraw (live scores, likes) never wipes what you're typing
+    const ck = [key(), me()?.username || "", ui.mode === "user" && !!ui.profiles[ui.user]?.isMe, ...attachable().map((sl) => sl.id)].join("|"), box = el.querySelector(".so-feed");
+    if (box && el.dataset.ck === ck) { box.innerHTML = feed; return; }
+    el.dataset.ck = ck;
+    el.innerHTML = composer() + `<div class="so-feed">${feed}</div>`;
   }
   function render() { load(); draw(); }
 
@@ -223,10 +284,15 @@ window.PASocial = function (S) {
     try { await api("/posts/delete", { id }); Object.values(ui.lists).forEach((l) => { if (l.posts) l.posts = l.posts.filter((p) => p.id !== id); }); S.unposted(id); draw(); toast("Post taken down"); }
     catch (e) { toast(e.message); }
   }
-  function copy(id) {
+  // Tail: copy someone's parlay to My Parlays. Signed in, it's also counted on the post, like a fork on GitHub.
+  async function copy(id) {
     const p = findPost(id)[0];
     S.addSlip({ name: `${p.name} (${p.username})`.slice(0, 30), stake: 10, legs: p.legs.map((l) => ({ ...l, id: Math.random().toString(36).slice(2, 10) })) });
-    toast("Copied to My Parlays");
+    toast("Tailed: copied to My Parlays");
+    if (!me() || p.tailed) return;
+    update(id, (x) => { x.tailed = true; x.tails++; });
+    try { const r = await api("/tail", { id, on: true }); update(id, (x) => { x.tails = r.tails; x.tailed = r.tailed; }); }
+    catch (_) { update(id, (x) => { x.tailed = false; x.tails--; }); }
   }
 
   // ------------------------------------------------------------ posting a parlay (from a ticket in My Parlays)
@@ -240,7 +306,8 @@ window.PASocial = function (S) {
     const c = combined(sl.legs);
     dlg.innerHTML = `<form class="acct-in" novalidate><header><h2>Post to Social</h2><button type="button" class="x" data-so-close aria-label="Close">×</button></header>
       <p class="muted small">${esc(sl.name)} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}${c ? ` · ${fmtOdds(c.am)}` : ""}</p>
-      <label class="fld"><span>Say something (optional)</span><textarea class="input" name="caption" rows="3" maxlength="500" placeholder="Why you like it"></textarea></label>
+      <label class="fld"><span>Say something (optional)</span><textarea class="input" name="caption" rows="3" maxlength="2000" placeholder="Why you like it"></textarea></label>
+      <label class="fld"><span>Topic (optional)</span><input class="input" name="topic" list="soDlgTopics" maxlength="40" placeholder="Follow my parlay"><datalist id="soDlgTopics">${[...new Set([...STARTERS, ...sl.legs.map((l) => l.matchup).filter(Boolean)])].map((t) => `<option value="${esc(t)}">`).join("")}</datalist></label>
       <label class="acct-check"><input type="checkbox" name="showStake"> <span>Show my stake (${money(sl.stake)}). Needed for the $ leaderboard; up to $1,000 counts.</span></label>
       <p class="muted small">Goes on the leaderboard if it's all moneylines, spreads and totals, one leg per game. We use the market price at the moment you post.</p>
       <p class="muted small">Anyone can see this post, even people who aren't signed in. You can take it down at any time.</p>
@@ -253,8 +320,8 @@ window.PASocial = function (S) {
       e.preventDefault();
       f.querySelector('[type="submit"]').disabled = true;
       try {
-        const { id, rank } = await api("/posts", { name: sl.name, legs: sl.legs, stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, caption: f.caption.value, showStake: f.showStake.checked });
-        dlg.close(); fresh(); S.posted(sl, id);
+        const { id, rank } = await api("/posts", { name: sl.name, legs: sl.legs, stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, caption: f.caption.value, topic: f.topic.value, showStake: f.showStake.checked });
+        dlg.close(); fresh(); ui.trending = null; S.posted(sl, id);
         toast(rank?.price != null ? `Posted and ranked at ${fmtOdds(rank.price)}` : "Posted. Not ranked: see the post for why");
       } catch (x) { f.querySelector(".mn-err").textContent = x.message; f.querySelector('[type="submit"]').disabled = false; }
     };
@@ -282,7 +349,8 @@ window.PASocial = function (S) {
     if (d.soFollow) return follow(d.soFollow);
     if ("soMore" in d) return more();
   });
-  document.addEventListener("submit", (e) => { const f = e.target.closest("[data-so-cform]"); if (f) { e.preventDefault(); addComment(f.dataset.soCform, f); } });
+  document.addEventListener("change", (e) => { if (e.target.name === "slip" && e.target.form?.id === "soNew") e.target.form.querySelector(".so-stake").hidden = !e.target.value; });
+  document.addEventListener("submit", (e) => { if (e.target.id === "soNew") { e.preventDefault(); return submitNew(e.target); } const f = e.target.closest("[data-so-cform]"); if (f) { e.preventDefault(); addComment(f.dataset.soCform, f); } });
   // signing in or out changes likes, "mine" and the Following tab
   addEventListener("storage", (e) => { if (e.key === "pa-account") { fresh(); if (S.view() === "social") render(); } });
 

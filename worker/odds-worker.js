@@ -31,9 +31,11 @@
    GET  /data?keys=a,b                           the saved items themselves
    PUT  /data  {key, value}                      save one item (value null removes it)
    Social (reading is open to everyone; posting, liking, commenting and following need an account):
-   GET  /feed?mode=all|following&before=<ms>      newest public parlays, 20 at a time
-   GET  /profile?name=<username>                 a person's profile and public parlays
-   POST /posts  {name, legs, stake, odds, caption, showStake}   post a parlay to Social
+   GET  /feed?mode=all|following&topic=<t>&before=<ms>   newest posts, 20 at a time (topic: just that topic)
+   GET  /topics                                  topics people posted about most this week
+   GET  /profile?name=<username>                 a person's profile and posts
+   POST /posts  {caption, topic, name, legs, stake, odds, showStake}   post anything: words, a parlay, or both
+   POST /tail  {id, on}                          tail a posted parlay (it's copied in the browser; this counts it)
    POST /posts/delete  {id}                      take your post down
    POST /like  {id, on}                          like or unlike a post
    GET  /comments?post=<id>                      a post's comments
@@ -137,14 +139,22 @@ const SCHEMA = [
      first_start INTEGER, last_start INTEGER, stake REAL, result TEXT, mult REAL, week TEXT, settled_at INTEGER, checked_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS ranks_week ON ranks(week, user_id)`,
   `CREATE INDEX IF NOT EXISTS ranks_open ON ranks(result, last_start)`,
+  `CREATE TABLE IF NOT EXISTS tails (post_id TEXT NOT NULL, user_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (post_id, user_id))`,
   // account activity for the admin page: signup, signin, signout, delete (a deleted account's own rows go with it)
   `CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, user_id TEXT)`,
   `CREATE INDEX IF NOT EXISTS events_at ON events(at)`,
   `CREATE TABLE IF NOT EXISTS active_days (day TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (day, user_id))`,
 ];
+// columns added after a table was first made: each runs once, and "duplicate column" means it already ran
+const COLUMNS = [
+  ["ALTER TABLE posts ADD COLUMN topic TEXT", "CREATE INDEX IF NOT EXISTS posts_topic ON posts(topic COLLATE NOCASE, at)"],
+];
 const FEEDBACK_KINDS = new Set(["idea", "bug", "other"]);
 let schemaReady = null;
-const ensureSchema = (db) => (schemaReady ||= db.batch(SCHEMA.map((q) => db.prepare(q))).catch((e) => { schemaReady = null; throw e; }));
+const ensureSchema = (db) => (schemaReady ||= db.batch(SCHEMA.map((q) => db.prepare(q))).then(() => Promise.all(COLUMNS.map(async ([add, ...after]) => {
+  try { await db.prepare(add).run(); } catch (e) { if (!/duplicate column/i.test(String(e?.message || e))) throw e; }
+  for (const q of after) await db.prepare(q).run();
+}))).catch((e) => { schemaReady = null; throw e; }));
 
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
@@ -257,7 +267,7 @@ async function account(req, env, url, send) {
     return send({ ok: true });
   }
 
-  if (method === "GET" && (path === "/feed" || path === "/profile" || path === "/comments" || path === "/leaderboard")) return social(req, env, url, send, me);
+  if (method === "GET" && (path === "/feed" || path === "/topics" || path === "/profile" || path === "/comments" || path === "/leaderboard")) return social(req, env, url, send, me);
 
   if (path === "/auth/signout" && method === "POST") {
     if (me) await env.DB.batch([
@@ -289,6 +299,7 @@ async function account(req, env, url, send) {
       env.DB.prepare("DELETE FROM user_data WHERE user_id = ?").bind(me.id),
       env.DB.prepare("UPDATE feedback SET user_id = NULL, username = NULL WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM likes WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)").bind(me.id, me.id),
+      env.DB.prepare("DELETE FROM tails WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)").bind(me.id, me.id),
       env.DB.prepare("DELETE FROM comments WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)").bind(me.id, me.id),
       env.DB.prepare("DELETE FROM posts WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM follows WHERE follower_id = ? OR followee_id = ?").bind(me.id, me.id),
@@ -333,7 +344,10 @@ async function account(req, env, url, send) {
   return send({ error: "Not found" }, 404);
 }
 // ===================================================================== social
-const SOCIAL_WRITES = new Set(["/posts", "/posts/delete", "/like", "/comments", "/comments/delete", "/follow", "/report"]);
+const SOCIAL_WRITES = new Set(["/posts", "/posts/delete", "/like", "/tail", "/comments", "/comments/delete", "/follow", "/report"]);
+const MAX_POST = 2000;
+// a topic is a short label like "Broncos vs Chiefs" or "Follow my parlay"
+const cleanTopic = (t) => String(t || "").replace(/[\u0000-\u001f#]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
 const MAX_LEGS = 25, MAX_LEGS_TEXT = 60000;
 // only what a post needs to show and grade each leg; anything else a browser sends is dropped
 const LEG_FIELDS = ["id", "sport", "sportLabel", "path", "kind", "market", "eventId", "compId", "date", "matchup", "pick", "pickId", "playerId", "teamId", "teamName",
@@ -350,12 +364,13 @@ function cleanLegs(legs) {
   const text = JSON.stringify(out);
   return text.length <= MAX_LEGS_TEXT ? text : null;
 }
-const POST_COLS = `p.id, p.at, p.name, p.legs, p.odds, p.caption, CASE WHEN p.show_stake = 1 THEN p.stake END AS stake, u.username,
+const POST_COLS = `p.id, p.at, p.name, p.legs, p.odds, p.caption, p.topic, CASE WHEN p.show_stake = 1 THEN p.stake END AS stake, u.username,
   (SELECT count(*) FROM likes l WHERE l.post_id = p.id) AS likes, (SELECT count(*) FROM comments c WHERE c.post_id = p.id) AS comments,
+  (SELECT count(*) FROM tails t WHERE t.post_id = p.id) AS tails,
   r.price AS r_price, r.why AS r_why, r.result AS r_result, r.mult AS r_mult`;
 const POST_FROM = "FROM posts p JOIN users u ON u.id = p.user_id LEFT JOIN ranks r ON r.post_id = p.id";
-const postOut = (r) => ({ id: r.id, at: r.at, name: r.name, legs: JSON.parse(r.legs), odds: r.odds, stake: r.stake ?? null, caption: r.caption || "",
-  username: r.username, likes: r.likes, comments: r.comments, liked: !!r.liked, mine: !!r.mine,
+const postOut = (r) => ({ id: r.id, at: r.at, name: r.name, legs: JSON.parse(r.legs), odds: r.odds, stake: r.stake ?? null, caption: r.caption || "", topic: r.topic || "",
+  username: r.username, likes: r.likes, comments: r.comments, tails: r.tails, liked: !!r.liked, tailed: !!r.tailed, mine: !!r.mine,
   rank: r.r_price != null ? { price: r.r_price, result: r.r_result || null, mult: r.r_mult ?? null } : r.r_why && r.mine ? { why: r.r_why } : null });
 const uid12 = () => b64url(crypto.getRandomValues(new Uint8Array(9)));
 async function tooMany(env, sql, args, n) { return ((await env.DB.prepare(sql).bind(...args).first())?.n || 0) >= n; }
@@ -363,14 +378,14 @@ async function tooMany(env, sql, args, n) { return ((await env.DB.prepare(sql).b
 async function social(req, env, url, send, me) {
   const path = url.pathname, now = Date.now(), my = me?.id || "";
   const b = req.method === "POST" ? await req.json().catch(() => ({})) : {};
-  const mineCols = `, EXISTS(SELECT 1 FROM likes x WHERE x.post_id = p.id AND x.user_id = ?) AS liked, p.user_id = ? AS mine`;
+  const mineCols = `, EXISTS(SELECT 1 FROM likes x WHERE x.post_id = p.id AND x.user_id = ?) AS liked, EXISTS(SELECT 1 FROM tails y WHERE y.post_id = p.id AND y.user_id = ?) AS tailed, p.user_id = ? AS mine`;
 
   if (path === "/feed") {
-    const before = Number(url.searchParams.get("before")) || now + 1, following = url.searchParams.get("mode") === "following";
+    const before = Number(url.searchParams.get("before")) || now + 1, following = url.searchParams.get("mode") === "following", topic = cleanTopic(url.searchParams.get("topic"));
     if (following && !me) return send({ error: "Not signed in" }, 401);
     const { results } = await env.DB.prepare(`SELECT ${POST_COLS}${mineCols} ${POST_FROM}
-      WHERE p.at < ? ${following ? "AND p.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?)" : ""} ORDER BY p.at DESC LIMIT 20`)
-      .bind(my, my, before, ...(following ? [my] : [])).all();
+      WHERE p.at < ? ${following ? "AND p.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?)" : ""} ${topic ? "AND p.topic = ? COLLATE NOCASE" : ""} ORDER BY p.at DESC LIMIT 20`)
+      .bind(my, my, my, before, ...(following ? [my] : []), ...(topic ? [topic] : [])).all();
     return send({ posts: results.map(postOut) });
   }
   if (path === "/profile") {
@@ -381,8 +396,12 @@ async function social(req, env, url, send, me) {
     if (!u) return send({ error: "No one has that username." }, 404);
     const before = Number(url.searchParams.get("before")) || now + 1;
     const { results } = await env.DB.prepare(`SELECT ${POST_COLS}${mineCols} ${POST_FROM} WHERE p.user_id = ? AND p.at < ? ORDER BY p.at DESC LIMIT 20`)
-      .bind(my, my, u.id, before).all();
+      .bind(my, my, my, u.id, before).all();
     return send({ user: { username: u.username, joined: u.created_at, followers: u.followers, following: u.following, iFollow: !!u.me_follows, isMe: u.id === my }, posts: results.map(postOut) });
+  }
+  if (path === "/topics") {
+    const { results } = await env.DB.prepare(`SELECT topic, count(*) n, max(at) last FROM posts WHERE topic IS NOT NULL AND at > ? GROUP BY topic COLLATE NOCASE ORDER BY n DESC, last DESC LIMIT 15`).bind(now - 7 * 864e5).all();
+    return send({ topics: results.map((r) => ({ topic: r.topic, n: r.n })) });
   }
   if (path === "/leaderboard") {
     const week = /^\d{4}-\d\d-\d\d$/.test(url.searchParams.get("week") || "") ? url.searchParams.get("week") : weekOf(now);
@@ -408,28 +427,32 @@ async function social(req, env, url, send, me) {
   }
 
   if (path === "/posts") {
-    const legs = cleanLegs(b.legs);
-    if (!legs) return send({ error: `A post needs 1 to ${MAX_LEGS} legs.` }, 400);
-    const name = String(b.name || "Parlay").trim().slice(0, 40) || "Parlay", caption = String(b.caption || "").trim().slice(0, 500);
+    // anything goes: words, a parlay, or both
+    const hasLegs = Array.isArray(b.legs) && b.legs.length > 0, legs = hasLegs ? cleanLegs(b.legs) : "[]";
+    if (!legs) return send({ error: `A parlay can have 1 to ${MAX_LEGS} legs.` }, 400);
+    const caption = String(b.caption || "").trim(), topic = cleanTopic(b.topic);
+    if (!hasLegs && caption.length < 2) return send({ error: "Write something first." }, 400);
+    if (caption.length > MAX_POST) return send({ error: `Keep posts under ${MAX_POST.toLocaleString()} characters.` }, 400);
+    const name = String(b.name || (hasLegs ? "Parlay" : "")).trim().slice(0, 40);
     const stake = Number(b.stake) > 0 ? Math.min(Math.round(Number(b.stake) * 100) / 100, 1e6) : null;
     const odds = Number.isInteger(b.odds) && Math.abs(b.odds) >= 100 && Math.abs(b.odds) < 1e7 ? b.odds : null;
     if (await tooMany(env, "SELECT count(*) n FROM posts WHERE user_id = ? AND at > ?", [me.id, now - 864e5], 20)) return send({ error: "That's 20 posts today. Try again tomorrow." }, 429);
-    const id = uid12(), lock = await lockPrices(JSON.parse(legs), now).catch(() => ({ why: "We couldn't reach the scores feed to check prices." }));
-    const counted = lock.price != null && b.showStake && stake ? Math.min(stake, STAKE_CAP) : null;
+    const id = uid12(), lock = hasLegs ? await lockPrices(JSON.parse(legs), now).catch(() => ({ why: "We couldn't reach the scores feed to check prices." })) : null;
+    const counted = lock?.price != null && b.showStake && stake ? Math.min(stake, STAKE_CAP) : null;
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO posts (id, user_id, at, name, legs, stake, odds, show_stake, caption) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(id, me.id, now, name, legs, stake, odds, b.showStake ? 1 : 0, caption || null),
-      env.DB.prepare("INSERT INTO ranks (post_id, user_id, at, price, why, legs, first_start, last_start, stake) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(id, me.id, now, lock.price ?? null, lock.why || null, lock.legs ? JSON.stringify(lock.legs) : null, lock.first ?? null, lock.last ?? null, counted),
+      env.DB.prepare("INSERT INTO posts (id, user_id, at, name, legs, stake, odds, show_stake, caption, topic) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(id, me.id, now, name, legs, hasLegs ? stake : null, hasLegs ? odds : null, hasLegs && b.showStake ? 1 : 0, caption || null, topic || null),
+      ...(lock ? [env.DB.prepare("INSERT INTO ranks (post_id, user_id, at, price, why, legs, first_start, last_start, stake) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(id, me.id, now, lock.price ?? null, lock.why || null, lock.legs ? JSON.stringify(lock.legs) : null, lock.first ?? null, lock.last ?? null, counted)] : []),
     ]);
-    return send({ id, rank: lock.price != null ? { price: lock.price, stake: counted } : { why: lock.why } });
+    return send({ id, rank: !lock ? null : lock.price != null ? { price: lock.price, stake: counted } : { why: lock.why } });
   }
   if (path === "/posts/delete") {
     const p = await env.DB.prepare("SELECT user_id FROM posts WHERE id = ?").bind(String(b.id || "")).first();
     if (!p || p.user_id !== me.id) return send({ error: "That isn't your post." }, 403);
     await env.DB.batch([
       env.DB.prepare("DELETE FROM likes WHERE post_id = ?").bind(b.id), env.DB.prepare("DELETE FROM comments WHERE post_id = ?").bind(b.id),
-      env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(b.id),
+      env.DB.prepare("DELETE FROM tails WHERE post_id = ?").bind(b.id), env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(b.id),
       // a ranked parlay's result still counts once its first game has started
       env.DB.prepare("DELETE FROM ranks WHERE post_id = ? AND (price IS NULL OR first_start > ?)").bind(b.id, now),
     ]);
@@ -441,6 +464,13 @@ async function social(req, env, url, send, me) {
     await env.DB.prepare(b.on ? "INSERT OR IGNORE INTO likes (post_id, user_id, at) VALUES (?, ?, ?)" : "DELETE FROM likes WHERE post_id = ? AND user_id = ? AND ? > 0").bind(id, me.id, now).run();
     const n = await env.DB.prepare("SELECT count(*) n FROM likes WHERE post_id = ?").bind(id).first();
     return send({ likes: n.n, liked: !!b.on });
+  }
+  if (path === "/tail") {
+    const p = await env.DB.prepare("SELECT user_id, legs FROM posts WHERE id = ?").bind(String(b.id || "")).first();
+    if (!p || p.legs === "[]") return send({ error: "That post is gone." }, 404);
+    if (p.user_id !== me.id) await env.DB.prepare(b.on === false ? "DELETE FROM tails WHERE post_id = ? AND user_id = ? AND ? > 0" : "INSERT OR IGNORE INTO tails (post_id, user_id, at) VALUES (?, ?, ?)").bind(b.id, me.id, now).run();
+    const n = await env.DB.prepare("SELECT count(*) n FROM tails WHERE post_id = ?").bind(b.id).first();
+    return send({ tails: n.n, tailed: b.on !== false && p.user_id !== me.id });
   }
   if (path === "/comments") {
     const id = String(b.post || ""), body = String(b.body || "").trim();
@@ -579,7 +609,7 @@ async function adminStats(env, now) {
     q(`SELECT count(*) users, sum(username IS NOT NULL AND adult_at IS NOT NULL) ready, sum(created_at > ?) new1, sum(created_at > ?) new7, sum(created_at > ?) new30,
         sum(seen_at > ?) act1, sum(seen_at > ?) act7, sum(seen_at > ?) act30, (SELECT count(DISTINCT user_id) FROM user_data) saving FROM users`, now - D, now - 7 * D, since, now - D, now - 7 * D, since),
     q(`SELECT (SELECT count(*) FROM posts) posts, (SELECT count(*) FROM posts WHERE at > ?) posts7, (SELECT count(*) FROM comments) comments, (SELECT count(*) FROM likes) likes,
-        (SELECT count(*) FROM follows) follows, (SELECT count(*) FROM feedback) feedback, (SELECT count(*) FROM reports) reports, (SELECT count(*) FROM ranks WHERE price IS NOT NULL) ranked`, now - 7 * D),
+        (SELECT count(*) FROM follows) follows, (SELECT count(*) FROM feedback) feedback, (SELECT count(*) FROM reports) reports, (SELECT count(*) FROM ranks WHERE price IS NOT NULL) ranked, (SELECT count(*) FROM tails) tails`, now - 7 * D),
     q("SELECT created_at at FROM users WHERE created_at > ?", since),
     q("SELECT day, count(*) n FROM active_days WHERE day >= ? GROUP BY day", first),
     q("SELECT at FROM events WHERE kind IN ('signin', 'signup') AND at > ? LIMIT 50000", since),
@@ -603,7 +633,7 @@ function usernameProblem(n) {
   if (RESERVED.has(n.toLowerCase())) return "That name is reserved.";
   return "";
 }
-const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data", "/feedback", "/feed", "/profile", "/leaderboard", "/admin", ...SOCIAL_WRITES]);
+const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data", "/feedback", "/feed", "/topics", "/profile", "/leaderboard", "/admin", ...SOCIAL_WRITES]);
 
 export default {
   // Cron Trigger (Worker › Settings › Trigger events): settles ranked parlays
