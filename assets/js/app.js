@@ -1627,6 +1627,7 @@
     const c = slipPrice(sl);
     const editing = !!ui.editing[sl.id];
     const id = esc(sl.id);
+    const win = sl.legs.length ? shr.winOf(sl) : null;
     return `<article data-ticket="${id}" class="ticket card is-${st.cls} ${sl.id === state.active ? "is-active" : ""}">
       <header class="tk-head">
         <div class="tk-title">
@@ -1635,6 +1636,7 @@
           <span class="muted small">${sl.done ? `${new Date(sl.done).toLocaleDateString([], { month: "short", day: "numeric" })} · ` : ""}${sl.legs.length} ${sl.legs.length === 1 ? "leg" : "legs"}${st.live ? ` · ${st.live} live` : ""}</span>
           ${sl.placed ? `<span class="pill oncourt">Placed at ${esc(sl.placed.book)}</span>` : ""}
         </div>
+        ${win ? `<button type="button" class="tk-win" data-tk-share="${id}"><span>Won <b class="mono">${money(win.won)}</b></span><em>Share the win ›</em></button>` : ""}
         <div class="tk-pay">
           <b class="mono">${c ? fmtOdds(c.am) : "—"}</b>
           <span class="muted small">${c ? `${money(sl.stake)} pays ${money(sl.stake * c.dec)}, breaks even at ${+(100 / c.dec).toFixed(1)}%` : sl.legs.length ? `${sl.legs.filter((l) => l.odds == null).length} without a price` : ""}</span>
@@ -3645,7 +3647,7 @@
     unposted: (id) => { state.slips.forEach((sl) => { if (sl.posted === id) delete sl.posted; }); save(); },
   });
   socialLegs = soc.legs;
-  const shr = window.PAShare({ esc, toast, fmtOdds, money, slipTitle, slipStatus, slipPrice, post: soc.on ? (sl) => soc.post(sl) : null });
+  const shr = window.PAShare({ esc, toast, fmtOdds, money, slipTitle, slipStatus, slipPrice, slipResult, post: soc.on ? (sl) => soc.post(sl) : null });
 
   window.PASlipIn({
     $, esc, getJSON, urls, teamOf, awayHome, propOf, FAMILIES, fmtOdds, fmtWhen, parseOddsInput, ymdLocal, uid, toast, nav, slipTitle, legPic, ...ext._, form: cash.form, fld: cash.fld, bookSel: cash.bookSel,

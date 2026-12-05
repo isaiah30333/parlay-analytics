@@ -24,17 +24,29 @@ window.PAShare = function (S) {
     social: svg('<circle cx="9" cy="9" r="3" fill="#fff"/><circle cx="16.5" cy="10" r="2.3" fill="#fff"/><path d="M3.5 19c.5-3.2 2.8-5 5.5-5s5 1.8 5.5 5zM14.5 14.6c.6-.3 1.3-.4 2-.4 2.2 0 3.8 1.5 4.2 4.8h-4.6" fill="#fff"/>', "#0fa968"),
   };
 
+  // a parlay that hit: what it paid and what it won (free bets don't return the stake; a cash-out pays what it paid)
+  function winOf(sl) {
+    if (!S.slipResult || S.slipResult(sl) !== "won") return null;
+    const c = slipPrice(sl);
+    if (!c) return null;
+    const free = !!sl.placed?.free, stake = Number(sl.stake) || 0;
+    const paid = sl.placed?.cash != null ? sl.placed.cash : free ? stake * (c.dec - 1) : stake * c.dec;
+    return { paid, won: free ? paid : paid - stake, stake, am: c.am, free };
+  }
   const linkOf = (sl) => `${location.origin}${location.pathname}#p=${btoa(unescape(encodeURIComponent(JSON.stringify({ name: sl.name, legs: sl.legs, stake: sl.stake }))))}`;
   // the parlay written out as a message
   function draft(sl, stake) {
     const c = slipPrice(sl), st = slipStatus(sl.legs);
-    const lines = [`🎯 ${sl.name} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}${c ? ` · ${fmtOdds(c.am)}` : ""}${st.title && st.title !== "Not started" && st.title !== "Empty" ? ` · ${st.title}` : ""}`];
+    const w = winOf(sl), n = `${sl.legs.length}-leg${sl.legs.length === 1 ? " bet" : " parlay"}`;
+    const lines = [w ? (stake ? `💰 Cashed! Won ${money(w.won)} on a ${n} at ${fmtOdds(w.am)}` : `💰 Cashed a ${n} at ${fmtOdds(w.am)}!`)
+      : `🎯 ${sl.name} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}${c ? ` · ${fmtOdds(c.am)}` : ""}${st.title && st.title !== "Not started" && st.title !== "Empty" ? ` · ${st.title}` : ""}`];
     sl.legs.forEach((l, i) => {
       const r = st.results[i], mark = r.cls === "won" ? "✅ " : r.cls === "lost" ? "❌ " : r.cls === "push" || r.cls === "void" ? "➖ " : "";
       lines.push(`${i + 1}. ${mark}${slipTitle(l)}${l.matchup ? ` (${l.matchup})` : ""}${l.odds != null ? ` ${fmtOdds(l.odds)}` : ""}`);
     });
-    if (stake && c) lines.push(`${money(sl.stake)} pays ${money(sl.stake * c.dec)}`);
-    lines.push("", "Open it on BettorsData, where everyone wins against the house:");
+    if (w && stake) lines.push(`${w.free ? `${money(w.stake)} free bet` : `Bet ${money(w.stake)}`}, paid ${money(w.paid)}`);
+    else if (stake && c) lines.push(`${money(sl.stake)} pays ${money(sl.stake * c.dec)}`);
+    lines.push("", w ? "Built and tracked on BettorsData, where everyone wins against the house:" : "Open it on BettorsData, where everyone wins against the house:");
     return lines.join("\n");
   }
 
@@ -53,15 +65,19 @@ window.PAShare = function (S) {
       ["image", "Picture", ICON.image], ["copy", "Copy message", ICON.copy], ["link", "Copy link", ICON.link],
       ...(S.post && !sl.posted ? [["social", "Post on Social", ICON.social]] : []),
     ];
-    dlg.innerHTML = `<div class="acct-in"><header><h2>Share ${esc(sl.name)}</h2><button type="button" class="x" data-sh-close aria-label="Close">×</button></header>
+    const w = winOf(sl);
+    dlg.innerHTML = `<div class="acct-in"><header><h2>${w ? `Share your win: ${esc(money(w.won))}` : `Share ${esc(sl.name)}`}</h2><button type="button" class="x" data-sh-close aria-label="Close">×</button></header>
+      ${w ? `<button type="button" class="sh-prev" data-sh="image" aria-label="Save or share the picture"><img alt="Picture of the winning slip"></button>` : ""}
       <label class="fld"><span>Your message <span class="muted small">(change anything)</span></span><textarea class="input sh-msg" rows="${Math.min(10, sl.legs.length + 4)}">${esc(draft(sl, true))}</textarea></label>
       <p class="muted small sh-link">The link that opens this parlay goes at the end.</p>
-      <label class="acct-check"><input type="checkbox" class="sh-stake" checked> <span>Include my stake</span></label>
+      <label class="acct-check"><input type="checkbox" class="sh-stake" checked> <span>${w ? "Show the money" : "Include my stake"}</span></label>
       <div class="sh-grid">${opts.map(([k, l, ic]) => `<button type="button" class="sh-opt" data-sh="${k}">${ic.startsWith("<img") ? `<span class="sh-ico sh-img">${ic}</span>` : ic}<span>${l}</span></button>`).join("")}</div>
       <p class="muted small">${touch ? "Instagram, Snapchat and TikTok: use More apps, or save the Picture for your story." : "Instagram, Snapchat and TikTok: save the Picture and post it from your phone."}</p></div>`;
     if (!dlg.isConnected) document.body.append(dlg);
     dlg.showModal();
-    dlg.querySelector(".sh-stake").onchange = (e) => { const t = dlg.querySelector(".sh-msg"); if (t.value === draft(sl, !e.target.checked)) t.value = draft(sl, e.target.checked); cur.stake = e.target.checked; };
+    const prev = () => { const im = dlg.querySelector(".sh-prev img"); if (im) im.src = draw(sl).toDataURL("image/png"); };
+    dlg.querySelector(".sh-stake").onchange = (e) => { const t = dlg.querySelector(".sh-msg"); if (t.value === draft(sl, !e.target.checked)) t.value = draft(sl, e.target.checked); cur.stake = e.target.checked; prev(); };
+    if (w) (document.fonts?.ready || Promise.resolve()).then(prev);
   }
 
   const msg = () => dlg.querySelector(".sh-msg").value.trim();
@@ -92,7 +108,17 @@ window.PAShare = function (S) {
 
   // a picture of the parlay (4:5, the size Instagram likes), shared on phones or saved
   async function picture(sl) {
-    const c = slipPrice(sl), st = slipStatus(sl.legs), W = 1080, H = 1350, cv = document.createElement("canvas");
+    const cv = draw(sl);
+    const blob = await new Promise((r) => cv.toBlob(r, "image/png"));
+    const file = new File([blob], `${sl.name.replace(/[^\w-]+/g, "-")}.png`, { type: "image/png" });
+    if (touch && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], text: msg() }); } catch (_) {} return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast("Picture saved");
+  }
+  function draw(sl) {
+    const c = slipPrice(sl), st = slipStatus(sl.legs), w = winOf(sl), W = 1080, H = 1350, cv = document.createElement("canvas");
     cv.width = W; cv.height = H;
     const g = cv.getContext("2d"), F = (w, px) => `${w} ${px}px Inter, system-ui, -apple-system, sans-serif`;
     const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, "#0b1220"); bg.addColorStop(1, "#06281d");
@@ -102,7 +128,7 @@ window.PAShare = function (S) {
     g.fillStyle = "#fff"; g.font = F(800, 64); g.fillText(fit(g, sl.name, W - 160), 80, 290);
     g.fillStyle = "#9fb3c8"; g.font = F(600, 34);
     g.fillText(`${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}${st.title && st.title !== "Not started" ? " · " + st.title : ""}`, 80, 345);
-    g.fillStyle = "#19d38f"; g.font = F(800, 96); g.textAlign = "right"; g.fillText(c ? fmtOdds(c.am) : "", W - 80, 345); g.textAlign = "left";
+    g.fillStyle = "#19d38f"; g.font = F(800, 96); g.textAlign = "right"; g.fillText(c ? fmtOdds(c.am) : "", W - 80, w ? 355 : 345); g.textAlign = "left";
     const max = Math.min(sl.legs.length, 8), rowH = Math.min(100, 700 / max);
     sl.legs.slice(0, max).forEach((l, i) => {
       const y = 420 + i * rowH, r = st.results[i];
@@ -114,18 +140,23 @@ window.PAShare = function (S) {
     });
     if (sl.legs.length > max) { g.fillStyle = "#9fb3c8"; g.font = F(600, 30); g.fillText(`+ ${sl.legs.length - max} more`, 100, 420 + max * rowH + 30); }
     g.fillStyle = "#fff"; g.font = F(700, 40);
+    if (w) {   // the win, big, with a stamp
+      g.fillStyle = "rgba(25,211,143,.14)"; round(g, 70, H - 250, W - 140, 150, 26); g.fill();
+      g.strokeStyle = "#19d38f"; g.lineWidth = 3; round(g, 70, H - 250, W - 140, 150, 26); g.stroke();
+      g.fillStyle = "#19d38f"; g.font = F(800, 30); g.fillText("CASHED", 110, H - 200);
+      g.fillStyle = "#fff"; g.font = F(800, 64); g.fillText(cur.stake ? `Won ${money(w.won)}` : `Hit at ${fmtOdds(w.am)}`, 110, H - 130);
+      if (cur.stake) { g.fillStyle = "#9fb3c8"; g.font = F(600, 30); g.textAlign = "right"; g.fillText(`${w.free ? "Free bet" : `Bet ${money(w.stake)}`} · paid ${money(w.paid)}`, W - 110, H - 140); g.textAlign = "left"; }
+      g.fillStyle = "#9fb3c8"; g.font = F(600, 32); g.fillText("bettorsdata.com", 80, H - 50);
+      g.save(); g.translate(W - 200, 150); g.rotate(-0.16); g.strokeStyle = "#19d38f"; g.lineWidth = 6; round(g, -130, -48, 260, 96, 16); g.stroke();
+      g.fillStyle = "#19d38f"; g.font = F(900, 56); g.textAlign = "center"; g.fillText("WINNER", 0, 20); g.restore(); g.textAlign = "left";
+      return cv;
+    }
     if (cur.stake && c) g.fillText(`${money(sl.stake)} pays ${money(sl.stake * c.dec)}`, 80, H - 120);
     g.fillStyle = "#9fb3c8"; g.font = F(600, 32); g.fillText("bettorsdata.com", 80, H - 64);
-    const blob = await new Promise((r) => cv.toBlob(r, "image/png"));
-    const file = new File([blob], `${sl.name.replace(/[^\w-]+/g, "-")}.png`, { type: "image/png" });
-    if (touch && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], text: msg() }); } catch (_) {} return; }
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    toast("Picture saved");
+    return cv;
   }
   function fit(g, t, w) { t = String(t); if (g.measureText(t).width <= w) return t; while (t.length > 1 && g.measureText(t + "…").width > w) t = t.slice(0, -1); return t + "…"; }
   function round(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 
-  return { share, draft, linkOf };
+  return { share, draft, linkOf, winOf };
 };
