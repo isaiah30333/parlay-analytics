@@ -59,7 +59,7 @@
 
       <div class="ad-two">
         <section><h2 class="an-h">Recent activity</h2><div class="card ad-list">${d.events.length ? d.events.map((e) => `<div class="ad-ev ad-${esc(e.kind)}"><span class="ad-dot" aria-hidden="true"></span><span>${e.kind === "delete" ? "Someone deleted their account" : `${who(e)} ${KIND[e.kind] || esc(e.kind)}`}</span><time class="muted">${when(e.at)}</time></div>`).join("") : `<p class="muted pad">Nothing yet. Sign-ins show up here from now on.</p>`}</div></section>
-        <section><h2 class="an-h">Social</h2><div class="ad-tiles ad-tiles-sm">${tile(n(c.posts), "posts", `${n(c.posts7)} this week`)}${tile(n(c.ranked), "ranked parlays")}${tile(n(c.tails), "tails")}${tile(n(c.comments), "comments")}${tile(n(c.likes), "likes")}${tile(n(c.follows), "follows")}${tile(n(c.reports), "reports")}</div></section>
+        <section><h2 class="an-h">Social</h2><div class="ad-tiles ad-tiles-sm">${tile(n(c.posts), "posts", `${n(c.posts7)} this week`)}${tile(n(c.ranked), "ranked parlays")}${tile(n(c.tails), "tails")}${tile(n(c.comments), "comments")}${tile(n(c.chat || 0), "chat messages")}${tile(n(c.likes), "likes")}${tile(n(c.follows), "follows")}${tile(n(c.reports), "reports")}</div></section>
       </div>
 
       <h2 class="an-h">Feedback <span class="muted">${n(c.feedback)}</span></h2>
@@ -68,7 +68,7 @@
 
       <h2 class="an-h">Reports <span class="muted">${n(c.reports)}</span></h2>
       <div class="card ad-list">${d.reports.length ? d.reports.map((r) => `<div class="ad-fb"><span class="pill lost">${r.comment_id ? "Comment" : "Post"}</span>
-        <div><p>${r.comment_id ? (r.comment != null ? `“${esc(r.comment)}” by ${esc(r.comment_by)}` : `<span class="muted">Comment since deleted</span>`) : r.post_name != null ? `Post “${esc(r.post_name)}” by <a href="index.html#u/${esc(r.post_by)}">${esc(r.post_by)}</a>` : `<span class="muted">Post since taken down</span>`}</p>
+        <div><p>${r.chat_id ? (r.comment != null ? `Chat “${esc(r.comment)}” by ${esc(r.comment_by)} <span class="muted small">${esc(r.chat_room || "")}</span>` : `<span class="muted">Chat message since deleted</span>`) : r.comment_id ? (r.comment != null ? `“${esc(r.comment)}” by ${esc(r.comment_by)}` : `<span class="muted">Comment since deleted</span>`) : r.post_name != null ? `Post “${esc(r.post_name)}” by <a href="index.html#u/${esc(r.post_by)}">${esc(r.post_by)}</a>` : `<span class="muted">Post since taken down</span>`}</p>
         <p class="muted small">Reported by ${esc(r.reporter)}${r.reason ? `: ${esc(r.reason)}` : ""} · ${when(r.at)}</p></div></div>`).join("") : `<p class="muted pad">No reports.</p>`}</div>
 
       <h2 class="an-h">Accounts <span class="muted">newest first</span></h2>

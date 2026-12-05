@@ -1517,3 +1517,44 @@ span.ph-new { display: flex; gap: 8px; }
 .tk-win:hover { background: color-mix(in srgb, var(--up) 22%, transparent); }
 .sh-prev { display: block; width: min(100%, 300px); margin: 0 auto 14px; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: none; cursor: pointer; box-shadow: var(--shadow-lg); }
 .sh-prev img { display: block; width: 100%; aspect-ratio: 4 / 5; }
+
+/* Live: play-by-play, X, and the chat on game and fight pages */
+.lv-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 4px 0 6px; }
+.lv-x { display: inline-flex; align-items: center; gap: 8px; }
+.lv-x img { width: 16px; height: 16px; border-radius: 4px; }
+.lv-dot { display: inline-flex; align-items: center; gap: 8px; font-size: .84rem; font-weight: 600; }
+.lv-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: lv-pulse 1.6s ease-in-out infinite; }
+@keyframes lv-pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .lv-dot::before { animation: none; } }
+.lv-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.lv-grid > .lv-chat { position: sticky; top: 140px; margin-top: 44px; }
+.lv-card { padding: 4px 0; }
+.lv-plays { list-style: none; margin: 0; padding: 0; max-height: 640px; overflow-y: auto; }
+.lv-plays li { display: grid; grid-template-columns: 74px 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 16px; border-top: 1px solid var(--border); font-size: .88rem; }
+.lv-plays li:first-child { border-top: 0; }
+.lv-plays img { width: 22px; height: 22px; object-fit: contain; }
+.lv-t { font-size: .74rem; color: var(--text-muted); }
+.lv-plays .is-score .lv-txt { font-weight: 600; }
+.lv-plays b { font-size: .82rem; }
+.lv-chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; padding: 0; overflow: hidden; height: 520px; }
+.lv-chat header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
+.lv-chat h3 { margin: 0; font-size: 1rem; }
+.lv-msgs { overflow-y: auto; padding: 8px 16px; display: grid; align-content: start; gap: 10px; }
+.lv-m p { margin: 2px 0 0; font-size: .9rem; line-height: 1.4; overflow-wrap: anywhere; }
+.lv-mh { display: flex; align-items: baseline; gap: 8px; font-size: .8rem; }
+.lv-mh a { color: var(--text); text-decoration: none; }
+.lv-m.mine .lv-mh b { color: var(--accent); }
+.lv-mh time { color: var(--text-faint); font-size: .72rem; }
+.lv-act { margin-left: auto; padding: 0; border: 0; background: none; color: var(--text-faint); font: inherit; font-size: .72rem; cursor: pointer; opacity: 0; }
+.lv-m:hover .lv-act, .lv-act:focus-visible { opacity: 1; }
+@media (hover: none) { .lv-act { opacity: 1; } }
+.lv-empty { margin: auto 0; text-align: center; padding: 30px 0; }
+.lv-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-top: 1px solid var(--border); }
+.lv-form { display: flex; gap: 8px; flex: 1; min-width: 0; }
+.lv-form .input { flex: 1; min-width: 0; }
+@media (max-width: 860px) {
+  .lv-grid { grid-template-columns: minmax(0, 1fr); }
+  .lv-grid > .lv-chat { position: static; margin-top: 0; order: -1; height: 420px; }
+  .lv-plays { max-height: none; }
+  .lv-plays li { grid-template-columns: 58px 20px minmax(0, 1fr) auto; padding: 9px 12px; gap: 8px; }
+}

@@ -788,6 +788,36 @@ window.PASearch = function (S) {
     return `${injHTML(g, inj, fam)}<h2 class="an-h">Stories</h2>${list.length ? list.map((a) => S.newsItem(a, S.storyFlag(a))).join("") : `<p class="muted pad">No recent stories about these teams.</p>`}`;
   }
 
+  // ------------------------------------------------------------ live: play-by-play, X, and the chat
+  // ESPN gives plays for basketball, hockey and baseball, drives of plays for football, and commentary for soccer
+  function playsOf(d, fam) {
+    const out = [], seen = new Set(), add = (x) => { const k = x.id || `${x.per}|${x.clock}|${x.text}`; if (x.text && !seen.has(k)) { seen.add(k); out.push(x); } };
+    const pl = (p, team) => ({ id: p.id, per: p.period?.number, clock: p.clock?.displayValue || "", text: p.text || p.shortText || "", team: String(p.team?.id ?? team ?? ""), a: p.awayScore, h: p.homeScore, score: !!p.scoringPlay });
+    if (d.plays?.length) d.plays.forEach((p) => { if (fam !== "baseball" || !/^(Ball|Strike|Foul|Pitch|Pickoff)\b/i.test(p.text || "")) add(pl(p)); });
+    else if (d.drives) [...(d.drives.previous || []), ...(d.drives.current ? [d.drives.current] : [])].forEach((dr) => (dr.plays || []).forEach((p) => add(pl(p, dr.team?.id))));
+    else if (d.commentary?.length) d.commentary.forEach((c) => add({ id: c.sequence, clock: c.time?.displayValue || "", text: c.text || "", team: String(c.play?.team?.id || ""), score: !!c.play?.scoringPlay }));
+    else (d.keyEvents || []).forEach((k) => add(pl(k)));
+    return out.reverse();   // newest first
+  }
+  // team nicknames, the way fans post them: "Red Wings" Bruins
+  const xQuery = (A, H) => {
+    const nick = (t) => { const w = t.name.split(" "); const two = w.length > 2 && /^(Red|Blue|White|Maple|Golden|Trail|Black|Blue|Sun|Fighting|Crimson|Demon|Tar|Yellow|Nittany|Golden|Mean|Horned|Scarlet|Green)$/.test(w[w.length - 2]); const n = two ? w.slice(-2).join(" ") : w[w.length - 1] || t.abbr; return two ? `"${n}"` : n; };
+    return `${nick(A)} ${nick(H)}`;
+  };
+  function liveHTML(d, g, fam, college) {
+    const [A, H] = g.teams, all = playsOf(d, fam), shown = game.allPlays ? all : all.slice(0, 40);
+    const per = (n) => (n ? PERIOD[fam](n, college) : "");
+    const list = g.state === "pre" ? `<p class="muted pad">Play-by-play starts when the game does. The chat is open now.</p>`
+      : !all.length ? `<p class="muted pad">No play-by-play for this game.</p>`
+      : `<ol class="lv-plays">${shown.map((p) => { const t = g.teams.find((y) => y.id === p.team); return `<li class="${p.score ? "is-score" : ""}">
+          <span class="lv-t mono">${esc([per(p.per), p.clock].filter(Boolean).join(" "))}</span>${t ? `<img src="${esc(t.logo)}" alt="${esc(t.abbr)}">` : "<span></span>"}
+          <span class="lv-txt">${esc(p.text)}</span>${p.score && p.a != null ? `<b class="mono">${p.a}–${p.h}</b>` : "<span></span>"}</li>`; }).join("")}</ol>
+        ${all.length > shown.length ? `<button type="button" class="btn btn-ghost btn-sm more-btn" data-gplays>Show all ${all.length} plays</button>` : ""}`;
+    const note = g.state === "in" ? `<span class="txt-live lv-dot">Live · updates every 20 seconds</span>` : g.state === "post" ? `<span class="muted small">Final</span>` : "";
+    return `<div class="lv-top">${note}${S.live.xButton(xQuery(A, H))}</div>
+      <div class="lv-grid"><section><h2 class="an-h">Play-by-play</h2><div class="card lv-card">${list}</div></section>
+      ${S.live.chatHTML(`game:${game.sk}:${game.id}`, `${A.abbr} vs ${H.abbr} chat`)}</div>`;
+  }
   function renderGame() {
     const el = $("#gameView"), sp = window.sportByKey(game.sk), path = pathOf(game.sk, game.li), fam = sp.family, c = loadGame();
     clearTimeout(gTimer);
@@ -814,16 +844,16 @@ window.PASearch = function (S) {
     const plays = sc.length ? `<h2 class="an-h">Scoring</h2><div class="card gm-plays">${sc.map((x) => { const t = g.teams.find((y) => y.id === String(x.team?.id)); return `<div>${t ? `<img src="${esc(t.logo)}" alt="${esc(t.abbr)}">` : "<span></span>"}<span class="mono muted">${esc(fam === "baseball" ? `${x.period?.type || ""} ${x.period?.number || ""}` : fam === "soccer" ? x.clock?.displayValue || "" : `${PERIOD[fam](x.period?.number || 1, college)} ${x.clock?.displayValue || ""}`)}</span><span>${esc(x.text || x.shortText || "")}</span>${x.awayScore != null ? `<b class="mono">${x.awayScore}–${x.homeScore}</b>` : "<span></span>"}</div>`; }).join("")}</div>` : "";
     const bt = g.teams[game.box] || A, box = pre ? "" : boxHTMLFor(d, g, fam, bt.id);
     const boxSec = box ? `<h2 class="an-h">Box score</h2><div class="seg an-seg" role="tablist" aria-label="Team">${g.teams.map((t, i) => `<button type="button" role="tab" data-gbox="${i}" aria-selected="${t === bt}"><img src="${esc(t.logo)}" alt="">${esc(t.name)}</button>`).join("")}</div>${box}` : "";
-    const tabs = [["matchup", post ? "Recap" : "Matchup"], ["hot", "Hot players"], sp.props && !post && ["props", "Props"], !pre && ["box", "Box score"], ["news", "News"]].filter(Boolean);
-    const tab = tabs.some(([k]) => k === game.tab) ? game.tab : "matchup";
+    const tabs = [["matchup", post ? "Recap" : "Matchup"], ["live", g.state === "in" ? "● Live" : "Live"], ["hot", "Hot players"], sp.props && !post && ["props", "Props"], !pre && ["box", "Box score"], ["news", "News"]].filter(Boolean);
+    const tab = tabs.some(([k]) => k === game.tab) ? game.tab : g.state === "in" ? "live" : "matchup";   // a game in progress opens on Live
     const seg = `<div class="seg an-seg gm-tabs" role="tablist" aria-label="Match">${tabs.map(([k, l]) => `<button type="button" role="tab" data-gtab="${k}" aria-selected="${k === tab}">${l}</button>`).join("")}</div>`;
     const hist = `<p class="gm-hist"><a class="btn btn-ghost btn-sm" href="${askHref(`${A.name} vs ${H.name}`)}">${esc(A.abbr)} vs ${esc(H.abbr)} history</a></p>`;
-    const body = tab === "hot" ? gameHotHTML(g, path, fam) : tab === "props" ? S.gamePropsHTML(sp, path, ev) : tab === "news" ? gameNewsHTML(g, path, fam)
+    const body = tab === "live" ? liveHTML(d, g, fam, college) : tab === "hot" ? gameHotHTML(g, path, fam) : tab === "props" ? S.gamePropsHTML(sp, path, ev) : tab === "news" ? gameNewsHTML(g, path, fam)
       : tab === "box" ? stats + plays + boxSec
       : post ? line + rc + bets + tops + hist
       : (g.state === "in" ? line : "") + S.gameLinesHTML(sp, ev) + (pre ? S.prices.html(sp, path, ev) : "") + matchupHTML(d, g, ev, path, fam) + tops + hist;
     const keep = [".log-wrap", ".game-chips"].map((q) => el.querySelector(q)?.scrollLeft || 0);
-    el.innerHTML = head + seg + body;
+    S.live.keep(el, () => { el.innerHTML = head + seg + body; });
     [".log-wrap", ".game-chips"].forEach((q, i) => { const x = el.querySelector(q); if (x && keep[i]) x.scrollLeft = keep[i]; });
   }
 
@@ -863,7 +893,10 @@ window.PASearch = function (S) {
       const [a, b] = athlete.vs.map(([id, name]) => { const r = soloRows({ ...L, id }); return { ...L, kind: "player", id, name, short: last(name), img: headshot(L.path, id), badge: r?.flag || "", label: "", pos: "", team: "" }; });
       const st = [a, b].map((e) => storiesFor(e.name) || []).flat(), seen = new Set();
       const uniq = st.filter((x) => !seen.has(x.id) && seen.add(x.id)).sort((x, y) => new Date(y.published) - new Date(x.published)).slice(0, 6);
-      $("#athleteView").innerHTML = ansSolos({ a, b }) + (uniq.length ? `<h2 class="an-h">News</h2><div class="stories">${uniq.map(storyCard).join("")}</div>` : "");
+      const ids = athlete.vs.map(([id]) => id).sort(), room = `bout:${athlete.sk}:${ids.join("-")}`;
+      const lv = `<h2 class="an-h">Live</h2><div class="lv-top">${S.live.xButton(`${a.short} ${b.short}`)}</div>${S.live.chatHTML(room, `${a.short} vs ${b.short} chat`)}`;
+      const el = $("#athleteView");
+      S.live.keep(el, () => { el.innerHTML = ansSolos({ a, b }) + lv + (uniq.length ? `<h2 class="an-h">News</h2><div class="stories">${uniq.map(storyCard).join("")}</div>` : ""); });
       return;
     }
     const me = soloRows({ ...L, id: athlete.id });
@@ -954,6 +987,7 @@ window.PASearch = function (S) {
   document.addEventListener("click", (ev) => {
     const t = ev.target;
     if (t.closest(".ask-drop a")) { clearTimeout(typed); closeDrops(); } else if (!t.closest("[data-ask-form]")) closeDrops();
+    if (t.closest("[data-gplays]")) { game.allPlays = true; return renderGame(); }
     const b = t.closest("[data-cmp],[data-gbox],[data-gtab],[data-gstat],[data-ginfo]");
     if (b && "ginfo" in b.dataset) { game.info = !game.info; renderGame(); return $("[data-ginfo]")?.focus(); }
     if (b?.dataset.gtab) { game.tab = b.dataset.gtab; history.replaceState(null, "", gameHref(game.sk, game.li, game.id) + (game.tab === "matchup" ? "" : "/" + game.tab)); return renderGame(); }
@@ -992,7 +1026,7 @@ window.PASearch = function (S) {
       athlete.vs = null;
       const sp = window.sportByKey(m[2]);
       if (!sp || (sp.leagues && !sp.leagues[+m[3]]) || (m[1] === "game") !== (sp.kind === "team")) return null;
-      if (m[1] === "game") { if (game.id !== m[4]) { game.box = 0; game.stat = ""; } game.tab = m[5] || "matchup"; }
+      if (m[1] === "game") { if (game.id !== m[4]) { game.box = 0; game.stat = ""; } game.tab = m[5] || ""; game.allPlays = false; }
       Object.assign(m[1] === "game" ? game : athlete, { sk: m[2], li: sp.leagues ? +m[3] : 0, id: m[4] });
       S.setLeague(m[2], +m[3]);
       return m[1];

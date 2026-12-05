@@ -3620,7 +3620,8 @@
   const share = (sl = state.slip) => shr.share(sl);
 
   const prices = window.PAPrices({ esc, store, fmtOdds, fmtLine, toDec, redraw: (now) => (now ? ext.render(view) : rolesChanged()) });
-  const ext = window.PASearch({ prices,
+  const live = window.PALive({ esc, toast });
+  const ext = window.PASearch({ prices, live,
     $, esc, face, headshot, getJSON, loadQ, enqueue, parseLog, logVal, propsFor, propOf, FAMILIES, SPORTS, urls, teamLink, playerLink, fmtWhen, fmtOdds, fmtLine, API, num0,
     availableProps, injuriesFor, injImpact, injRow, leaders, results, ago, normSummary, awayHome, teamOf, ymdLocal, NEWS_URL, storyId, newsMem, setLeague, nav, cache,
     redraw: rolesChanged, view: () => view,

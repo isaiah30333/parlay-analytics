@@ -43,7 +43,10 @@
    POST /comments/like  {id, on}                 like or unlike a comment
    POST /comments/delete  {id}                   delete your comment, or any comment on your post (its replies go too)
    POST /follow  {username, on}                  follow or unfollow someone
-   POST /report  {post | comment, reason}        flag something for review
+   GET  /chat?room=<room>&after=<ms>             a game's live chat: the last 80 messages, or only those newer than after
+   POST /chat  {room, body}                      say something in a game's chat (rooms: game:<sport>:<event>, bout:<sport>:<a>-<b>)
+   POST /chat/delete  {id}                       delete your own chat message
+   POST /report  {post | comment | chat, reason} flag something for review
                                                  (SELECT * FROM reports ORDER BY at DESC)
    GET  /leaderboard?week=YYYY-MM-DD             a week's % board and $ board (weeks start Monday, US Eastern)
    Leaderboard: when a parlay is posted, the server looks up each leg's market price itself
@@ -146,11 +149,16 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, user_id TEXT)`,
   `CREATE INDEX IF NOT EXISTS events_at ON events(at)`,
   `CREATE TABLE IF NOT EXISTS active_days (day TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (day, user_id))`,
+  // live chat on each game and fight page (kept two weeks)
+  `CREATE TABLE IF NOT EXISTS chat (id TEXT PRIMARY KEY, room TEXT NOT NULL, user_id TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS chat_room ON chat(room, at)`,
+  `CREATE INDEX IF NOT EXISTS chat_user ON chat(user_id, at)`,
 ];
 // columns added after a table was first made: each runs once, and "duplicate column" means it already ran
 const COLUMNS = [
   ["ALTER TABLE posts ADD COLUMN topic TEXT", "CREATE INDEX IF NOT EXISTS posts_topic ON posts(topic COLLATE NOCASE, at)"],
   ["ALTER TABLE comments ADD COLUMN parent_id TEXT"],   // a reply: the comment it answers
+  ["ALTER TABLE reports ADD COLUMN chat_id TEXT"],      // a reported chat message
 ];
 const FEEDBACK_KINDS = new Set(["idea", "bug", "other"]);
 let schemaReady = null;
@@ -270,7 +278,7 @@ async function account(req, env, url, send) {
     return send({ ok: true });
   }
 
-  if (method === "GET" && (path === "/feed" || path === "/topics" || path === "/profile" || path === "/comments" || path === "/leaderboard")) return social(req, env, url, send, me);
+  if (method === "GET" && (path === "/feed" || path === "/topics" || path === "/profile" || path === "/comments" || path === "/leaderboard" || path === "/chat")) return social(req, env, url, send, me);
 
   if (path === "/auth/signout" && method === "POST") {
     if (me) await env.DB.batch([
@@ -310,6 +318,7 @@ async function account(req, env, url, send) {
       env.DB.prepare("DELETE FROM posts WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM follows WHERE follower_id = ? OR followee_id = ?").bind(me.id, me.id),
       env.DB.prepare("DELETE FROM reports WHERE user_id = ?").bind(me.id),
+      env.DB.prepare("DELETE FROM chat WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM ranks WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM events WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM active_days WHERE user_id = ?").bind(me.id),
@@ -350,7 +359,8 @@ async function account(req, env, url, send) {
   return send({ error: "Not found" }, 404);
 }
 // ===================================================================== social
-const SOCIAL_WRITES = new Set(["/posts", "/posts/delete", "/like", "/tail", "/comments", "/comments/like", "/comments/delete", "/follow", "/report"]);
+const SOCIAL_WRITES = new Set(["/posts", "/posts/delete", "/like", "/tail", "/comments", "/comments/like", "/comments/delete", "/follow", "/report", "/chat", "/chat/delete"]);
+const CHAT_ROOM = /^(game|bout):[a-z0-9]{2,12}:[0-9]{1,14}(-[0-9]{1,14})?$/, MAX_CHAT = 280, CHAT_DAYS = 14;
 const MAX_POST = 2000;
 // a topic is a short label like "Broncos vs Chiefs" or "Follow my parlay"
 const cleanTopic = (t) => String(t || "").replace(/[\u0000-\u001f#]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
@@ -426,6 +436,14 @@ async function social(req, env, url, send, me) {
       cash: cash.map((r) => ({ username: r.username, n: r.n, wins: r.wins, losses: r.losses, net: Math.round(r.net * 100) / 100, staked: r.staked })),
       mine: mine[0] ? { n: mine[0].n, wins: mine[0].wins || 0, losses: mine[0].losses || 0, roi: mine[0].n ? roi(mine[0]) : null, cash: mine[0].staked ? Math.round(mine[0].cash * 100) / 100 : null, pending: mine[0].pending } : null });
   }
+  if (path === "/chat" && req.method === "GET") {
+    const room = url.searchParams.get("room") || "", after = Number(url.searchParams.get("after")) || 0, my = me?.id || "";
+    if (!CHAT_ROOM.test(room)) return send({ error: "Unknown chat." }, 400);
+    const { results } = after
+      ? await env.DB.prepare(`SELECT c.id, c.at, c.body, u.username, c.user_id = ? AS mine FROM chat c JOIN users u ON u.id = c.user_id WHERE c.room = ? AND c.at > ? ORDER BY c.at LIMIT 100`).bind(my, room, after).all()
+      : await env.DB.prepare(`SELECT * FROM (SELECT c.id, c.at, c.body, u.username, c.user_id = ? AS mine FROM chat c JOIN users u ON u.id = c.user_id WHERE c.room = ? ORDER BY c.at DESC LIMIT 80) ORDER BY at`).bind(my, room).all();
+    return send({ messages: results.map((m) => ({ id: m.id, at: m.at, body: m.body, username: m.username, mine: !!m.mine })), now: Date.now() });
+  }
   if (path === "/comments" && req.method === "GET") {
     const { results } = await env.DB.prepare(`SELECT c.id, c.at, c.body, c.parent_id, u.username, c.user_id = ? AS mine, p.user_id = ? AS on_mine,
         (SELECT count(*) FROM comment_likes k WHERE k.comment_id = c.id) AS likes, EXISTS(SELECT 1 FROM comment_likes k WHERE k.comment_id = c.id AND k.user_id = ?) AS liked
@@ -480,6 +498,27 @@ async function social(req, env, url, send, me) {
     const n = await env.DB.prepare("SELECT count(*) n FROM tails WHERE post_id = ?").bind(b.id).first();
     return send({ tails: n.n, tailed: b.on !== false && p.user_id !== me.id });
   }
+  if (path === "/chat") {
+    const room = String(b.room || ""), body = String(b.body || "").replace(/\s+/g, " ").trim();
+    if (!CHAT_ROOM.test(room)) return send({ error: "Unknown chat." }, 400);
+    if (!body) return send({ error: "Write something first." }, 400);
+    if (body.length > MAX_CHAT) return send({ error: `Keep chat messages under ${MAX_CHAT} characters.` }, 400);
+    if (await tooMany(env, "SELECT count(*) n FROM chat WHERE user_id = ? AND at > ?", [me.id, now - 6e4], 8)) return send({ error: "Slow down a little: a few seconds between messages." }, 429);
+    if (await tooMany(env, "SELECT count(*) n FROM chat WHERE user_id = ? AND at > ?", [me.id, now - 36e5], 150)) return send({ error: "That's a lot of messages for one hour. Try again later." }, 429);
+    const last = await env.DB.prepare("SELECT body FROM chat WHERE user_id = ? AND room = ? ORDER BY at DESC LIMIT 1").bind(me.id, room).first();
+    if (last && last.body === body) return send({ error: "You just said that." }, 400);
+    const cid = uid12();
+    await env.DB.prepare("INSERT INTO chat (id, room, user_id, at, body) VALUES (?, ?, ?, ?, ?)").bind(cid, room, me.id, now, body).run();
+    if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM chat WHERE at < ?").bind(now - CHAT_DAYS * 864e5).run();   // old games' chat
+    return send({ message: { id: cid, at: now, body, username: me.username, mine: true } });
+  }
+  if (path === "/chat/delete") {
+    const c = await env.DB.prepare("SELECT user_id FROM chat WHERE id = ?").bind(String(b.id || "")).first();
+    if (!c) return send({ ok: true });
+    if (c.user_id !== me.id && !isAdmin(env, me)) return send({ error: "You can only delete your own messages." }, 403);
+    await env.DB.prepare("DELETE FROM chat WHERE id = ?").bind(String(b.id)).run();
+    return send({ ok: true });
+  }
   if (path === "/comments") {
     const id = String(b.post || ""), body = String(b.body || "").trim();
     if (!body) return send({ error: "Write something first." }, 400);
@@ -523,10 +562,10 @@ async function social(req, env, url, send, me) {
     return send({ followers: n.n, iFollow: !!b.on });
   }
   if (path === "/report") {
-    const post = b.post ? String(b.post) : null, comment = b.comment ? String(b.comment) : null;
-    if (!post && !comment) return send({ error: "Nothing to report." }, 400);
+    const post = b.post ? String(b.post) : null, comment = b.comment ? String(b.comment) : null, chat = b.chat ? String(b.chat) : null;
+    if (!post && !comment && !chat) return send({ error: "Nothing to report." }, 400);
     if (await tooMany(env, "SELECT count(*) n FROM reports WHERE user_id = ? AND at > ?", [me.id, now - 864e5], 30)) return send({ error: "That's a lot of reports today." }, 429);
-    await env.DB.prepare("INSERT INTO reports (at, user_id, post_id, comment_id, reason) VALUES (?, ?, ?, ?, ?)").bind(now, me.id, post, comment, String(b.reason || "").slice(0, 300) || null).run();
+    await env.DB.prepare("INSERT INTO reports (at, user_id, post_id, comment_id, chat_id, reason) VALUES (?, ?, ?, ?, ?, ?)").bind(now, me.id, post, comment, chat, String(b.reason || "").slice(0, 300) || null).run();
     return send({ ok: true });
   }
   return send({ error: "Not found" }, 404);
@@ -635,7 +674,7 @@ async function adminStats(env, now) {
     q(`SELECT count(*) users, sum(username IS NOT NULL AND adult_at IS NOT NULL) ready, sum(created_at > ?) new1, sum(created_at > ?) new7, sum(created_at > ?) new30,
         sum(seen_at > ?) act1, sum(seen_at > ?) act7, sum(seen_at > ?) act30, (SELECT count(DISTINCT user_id) FROM user_data) saving FROM users`, now - D, now - 7 * D, since, now - D, now - 7 * D, since),
     q(`SELECT (SELECT count(*) FROM posts) posts, (SELECT count(*) FROM posts WHERE at > ?) posts7, (SELECT count(*) FROM comments) comments, (SELECT count(*) FROM likes) likes,
-        (SELECT count(*) FROM follows) follows, (SELECT count(*) FROM feedback) feedback, (SELECT count(*) FROM reports) reports, (SELECT count(*) FROM ranks WHERE price IS NOT NULL) ranked, (SELECT count(*) FROM tails) tails`, now - 7 * D),
+        (SELECT count(*) FROM follows) follows, (SELECT count(*) FROM feedback) feedback, (SELECT count(*) FROM reports) reports, (SELECT count(*) FROM ranks WHERE price IS NOT NULL) ranked, (SELECT count(*) FROM tails) tails, (SELECT count(*) FROM chat) chat`, now - 7 * D),
     q("SELECT created_at at FROM users WHERE created_at > ?", since),
     q("SELECT day, count(*) n FROM active_days WHERE day >= ? GROUP BY day", first),
     q("SELECT at FROM events WHERE kind IN ('signin', 'signup') AND at > ? LIMIT 50000", since),
@@ -643,9 +682,10 @@ async function adminStats(env, now) {
     q(`SELECT u.username, u.name, u.created_at, u.seen_at, (SELECT count(*) FROM posts WHERE user_id = u.id) posts,
         (SELECT count(*) FROM active_days WHERE user_id = u.id) days FROM users u ORDER BY u.created_at DESC LIMIT 300`),
     q("SELECT at, kind, message, email, username FROM feedback ORDER BY at DESC LIMIT 100"),
-    q(`SELECT r.at, r.reason, u.username reporter, r.post_id, r.comment_id, p.name post_name, pu.username post_by, cm.body comment, cu.username comment_by
+    q(`SELECT r.at, r.reason, u.username reporter, r.post_id, r.comment_id, p.name post_name, pu.username post_by, COALESCE(cm.body, ch.body) comment, COALESCE(cu.username, chu.username) comment_by, r.chat_id, ch.room chat_room
         FROM reports r JOIN users u ON u.id = r.user_id LEFT JOIN posts p ON p.id = r.post_id LEFT JOIN users pu ON pu.id = p.user_id
-        LEFT JOIN comments cm ON cm.id = r.comment_id LEFT JOIN users cu ON cu.id = cm.user_id ORDER BY r.at DESC LIMIT 100`),
+        LEFT JOIN comments cm ON cm.id = r.comment_id LEFT JOIN users cu ON cu.id = cm.user_id
+        LEFT JOIN chat ch ON ch.id = r.chat_id LEFT JOIN users chu ON chu.id = ch.user_id ORDER BY r.at DESC LIMIT 100`),
   ]);
   // the last 30 days, oldest first, in US Eastern days
   const days = Array.from({ length: 30 }, (_, i) => dayOf(now - (29 - i) * D));
