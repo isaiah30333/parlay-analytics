@@ -1384,3 +1384,14 @@ span.ph-new { display: flex; gap: 8px; }
 .ad-t td { padding: 8px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .ad-note { margin: 0; }
 @media (max-width: 760px) { .ad-two { grid-template-columns: 1fr; } }
+
+/* ---------- share window (share.js) ---------- */
+.sh-dlg .sh-msg { font-size: 15px; line-height: 1.45; resize: vertical; }
+.sh-link { margin-top: -6px !important; }
+.sh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.sh-opt { display: grid; justify-items: center; gap: 6px; padding: 10px 4px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-size: .8rem; cursor: pointer; text-align: center; }
+.sh-opt:hover, .sh-opt:focus-visible { background: var(--bg-subtle); }
+.sh-ico { width: 44px; height: 44px; border-radius: 999px; display: grid; place-items: center; overflow: hidden; }
+.sh-ico svg { width: 24px; height: 24px; }
+.sh-img { background: #fff; }
+.sh-img img { width: 100%; height: 100%; object-fit: cover; }

@@ -1343,7 +1343,7 @@
         <ol class="pt-legs">${legs.map((l) => `<li><span class="pt-leg"><b>${esc(slipTitle(l))}</b><span class="muted small">${esc(l.sportLabel || "")}${l.matchup ? " · " + esc(l.matchup) : ""}</span></span>
           <span class="mono small">${l.odds != null ? fmtOdds(l.odds) : "—"}</span><button type="button" class="x" data-remove="${esc(l.id)}" aria-label="Take ${esc(slipTitle(l))} off">×</button></li>`).join("")}</ol>
         <div class="pt-act">${c ? `<span class="muted small">${money(sl.stake)} pays ${money(sl.stake * c.dec)}</span>` : ""}<span class="tk-spacer"></span>
-          <button type="button" class="btn btn-ghost btn-sm" data-bookmark>Bookmark</button><button type="button" class="btn btn-sm" data-view="track">Open parlay</button></div></div>` : ""}
+          <button type="button" class="btn btn-ghost btn-sm" data-tk-share="${esc(sl.id)}">Share</button><button type="button" class="btn btn-ghost btn-sm" data-bookmark>Bookmark</button><button type="button" class="btn btn-sm" data-view="track">Open parlay</button></div></div>` : ""}
       <div class="pt-bar">
         <button type="button" class="pt-sum" data-tray aria-expanded="${!!ui.tray}" aria-controls="trayPanel">
           <span class="pt-n">${n}</span><span class="pt-txt"><b>${esc(sl.name)}</b><span>${addedLeg ? `Added ${esc(slipTitle(addedLeg))}` : `${n} ${n === 1 ? "pick" : "picks"}${ui.tray ? "" : " · tap to see them"}`}</span></span>
@@ -3395,12 +3395,8 @@
     if (ed) ed.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
-  async function share(sl = state.slip) {
-    const code = btoa(unescape(encodeURIComponent(JSON.stringify({ name: sl.name, legs: sl.legs, stake: sl.stake }))));
-    const url = `${location.origin}${location.pathname}#p=${code}`;
-    try { await navigator.clipboard.writeText(url); toast("Link copied"); }
-    catch (_) { prompt("Copy this link:", url); }
-  }
+  // the Share window (share.js): a draft message, and buttons for each app
+  const share = (sl = state.slip) => shr.share(sl);
 
   const prices = window.PAPrices({ esc, store, fmtOdds, fmtLine, toDec, redraw: (now) => (now ? ext.render(view) : rolesChanged()) });
   const ext = window.PASearch({ prices,
@@ -3430,6 +3426,7 @@
     unposted: (id) => { state.slips.forEach((sl) => { if (sl.posted === id) delete sl.posted; }); save(); },
   });
   socialLegs = soc.legs;
+  const shr = window.PAShare({ esc, toast, fmtOdds, money, slipTitle, slipStatus, slipPrice, post: soc.on ? (sl) => soc.post(sl) : null });
 
   window.PASlipIn({
     $, esc, getJSON, urls, teamOf, awayHome, propOf, FAMILIES, fmtOdds, fmtWhen, parseOddsInput, ymdLocal, uid, toast, nav, slipTitle, legPic, ...ext._, form: cash.form, fld: cash.fld, bookSel: cash.bookSel,

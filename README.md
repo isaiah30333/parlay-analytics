@@ -106,6 +106,7 @@ The site was first called Parlay Analytics. The repo name, saved-data keys (`par
 - `assets/js/slipin.js`: reads sportsbook slips into parlays
 - `assets/js/tour.js`: the first-visit intro. Edit the steps in `STEPS`
 - `assets/js/feedback.js`: the Feedback page
+- `assets/js/share.js`: the Share window on a parlay: an editable draft message (legs, odds, payout, and a link that opens the parlay on BettorsData) sent through Messages, WhatsApp, X, Facebook, Messenger (phones), Reddit, Telegram, email or the phone's share menu, plus a 4:5 picture of the parlay for stories. Facebook and Messenger only take a link, so the message is copied to paste in. Logos in `assets/img/social/`.
 - `assets/js/social.js`: the Social tab, the post box, topics, Tail, profiles, and posting a parlay
 - `assets/js/account.js`: Sign in, the account menu, and copying saves to the account
 - `assets/js/money.js`: the Money tab, the Place it form and CSV import
