@@ -1069,7 +1069,7 @@
         const stats = st ? teamStatsMap(st) : {};
         const players = [];
         const add = (a) => {
-          if (!a?.id) return;
+          if (!a?.id || players.some((x) => x.id === String(a.id))) return;   // ESPN can list a player in two groups
           const pos = a.position?.abbreviation || "";
           if (fam === FAMILIES.football && NO_PROPS_FB.test(pos)) return;
           const sv = stats[String(a.id)];
@@ -1079,7 +1079,9 @@
           });
         };
         (r.athletes || []).forEach((g) => {
-          if (g.items) { if (!/practice|suspend|injuredReserve/i.test(g.position || "")) g.items.forEach(add); } else add(g);
+          // ESPN's "injured reserve or out" group also holds healthy players by mistake (no injury listed),
+          // so keep everyone in it: the injured get their status as a pill and sink to the bottom
+          if (g.items) { if (!/practice|suspend/i.test(g.position || "")) g.items.forEach(add); } else add(g);
         });
         // depth chart: rank 0 = starter at that slot (special-teams return/holder slots don't count)
         const depth = {};
@@ -2002,9 +2004,23 @@
     if (ro.err) return `<p class="muted pad">Couldn't load the roster.</p>`;
     if (!ro.data) return `<p class="muted pad">Loading roster…</p>`;
     const groups = [];
+    const ATT = /^(QB|RB|FB|HB|WR|TE|OT|OG|OL|C|G|T)$/, SPEC = /^(K|PK|P|LS)$/;
+    const moved = [];
     (ro.data.athletes || []).forEach((g) => {
-      if (g.items) { if (!/practice|suspend/i.test(g.position || "")) groups.push({ name: GROUP_NAMES[g.position] || g.position || "", players: g.items }); }
+      if (g.items) {
+        if (/practice|suspend/i.test(g.position || "")) return;
+        let items = g.items;
+        // ESPN sometimes files healthy players under injured reserve with no injury listed: put them back with their unit
+        if (g.position === "injuredReserveOrOut") { moved.push(...items.filter((a) => !a.injuries?.length)); items = items.filter((a) => a.injuries?.length); }
+        if (items.length) groups.push({ key: g.position, name: GROUP_NAMES[g.position] || g.position || "", players: items });
+      }
       else (groups[0] ||= { name: "", players: [] }).players.push(g);
+    });
+    const listed = new Set(groups.flatMap((g) => g.players.map((a) => String(a.id))));
+    moved.filter((a) => !listed.has(String(a.id))).forEach((a) => {
+      const pos = a.position?.abbreviation || "", unit = ATT.test(pos) ? "offense" : SPEC.test(pos) ? "specialTeam" : "defense";
+      const g = groups.find((x) => x.key === unit);
+      if (g) g.players.push(a); else groups.unshift({ key: unit, name: GROUP_NAMES[unit], players: [a] });
     });
     if (!groups.length) return `<p class="muted pad">No roster listed.</p>`;
     return groups.map((g) => `
@@ -2173,7 +2189,29 @@
         <label class="fld"><span>Stat</span><select class="input" data-tm="stat">${pd.props.map((p) => `<option value="${p.k}" ${p === pd.prop ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select></label>
         ${pd.prop.yes ? "" : `<label class="fld"><span>Line (over)</span><input class="input" data-tm="line" value="${esc(tm.line)}" placeholder="${defaultLine(pd.a10)}" inputmode="decimal" autocomplete="off"></label>`}
       </div>`;
-    return crumb + head + controls + `<div id="playerBody"></div>`;
+    tm.next = team?.id && s0(tm.sport).kind === "team" ? nextGameOf(path, team.id) : null;
+    const nx = tm.next;
+    const build = nx ? `<div class="pl-build"><button type="button" class="btn" data-build-player>Build a bet on ${esc(a?.displayName?.split(" ").slice(-1)[0] || "this player")} ›</button>
+      <span class="muted small">Next game: ${nx.vs} ${nx.opp ? `<img src="${esc(nx.logo)}" alt="">${esc(nx.opp)}` : ""}, ${esc(fmtWhen(nx.date))}</span></div>` : "";
+    return crumb + head + build + controls + `<div id="playerBody"></div>`;
+  }
+  const s0 = (k) => window.sportByKey(k) || {};
+  // the team's next game that hasn't started (for Build a bet on the player page)
+  function nextGameOf(path, teamId) {
+    const sc = load(urls.schedule(path, teamId));
+    if (!sc.data) { if (!sc.err && sc.p) sc.p.then(renderTeams, () => {}); return null; }
+    const st = (e) => ((e.competitions?.[0]?.status || e.status || {}).type || {}).state;
+    const ev = (sc.data.events || []).filter((e) => st(e) === "pre" && new Date(e.date) > Date.now() - 36e5).sort((a, b) => new Date(a.date) - new Date(b.date))[0];
+    if (!ev) return null;
+    const c = ev.competitions[0], me = c.competitors.find((x) => String(x.team?.id ?? x.id) === String(teamId)), op = c.competitors.find((x) => x !== me);
+    return { id: String(ev.id), date: ev.date, vs: me?.homeAway === "home" ? "vs" : "at", opp: op?.team?.abbreviation || "", logo: op?.team?.logos?.[0]?.href || op?.team?.logo || "" };
+  }
+  function buildFromPlayer() {
+    const nx = tm.next, pd = playerData();
+    if (!nx) return;
+    const typed = parseFloat(tm.line);
+    const line = pd.prop && !pd.prop.yes && isFinite(typed) ? typed : "";
+    openBuild([tm.sport, tmPath(), nx.id, apiDate(ymdLocal(new Date(nx.date))), tm.playerId, pd.prop?.k || "", "over", line].join("|"));
   }
 
   function renderPlayerStats() {
@@ -2860,17 +2898,23 @@
       };
       const lean = sc.up > sc.down ? "up" : sc.down > sc.up ? "down" : "";
       const yes = L.yes ? "yes" : "over", no = L.yes ? "no" : "under";
-      return `<div class="tp-line"><span class="tp-stat"><b>${esc(SHORT[k] || pr.label)}${L.yes ? "" : ` <span class="mono">${L.line}</span>`}</b>
+      const bld = buildAttr(sport.key, path, p.ev.id, p.ev.date, p.id, k, !L.yes && lean === "down" ? "under" : "over", L.yes ? "" : L.line);
+      return `<div class="tp-line"><span class="tp-stat"><button type="button" class="tp-statbtn" ${bld} title="Build a bet on ${esc(name)} ${esc(pr.label)}"><b>${esc(SHORT[k] || pr.label)}${L.yes ? "" : ` <span class="mono">${L.line}</span>`}</b><span class="tp-go" aria-hidden="true">›</span></button>
           ${ck.length ? `<button type="button" class="why ${lean}" data-why="${wk}" aria-expanded="${!!whyOpen[wk]}">${sc.up === sc.down ? `Even, ${sc.up} each way` : lean === "up" ? `${sc.up} for the ${yes}, ${sc.down} against` : `${sc.down} for the ${no}, ${sc.up} against`}</button>`
             : hits != null ? `<span class="tp-hit">${L.yes ? "Yes" : "Over"} in ${hits} of last ${vals.length}</span>` : ""}</span>
         ${L.yes ? btn("over", "Yes", L.over) : btn("over", "Over", L.over) + (L.alt ? "" : btn("under", "Under", L.under))}</div>
-        ${prices.propLine(off, L)}${whyOpen[wk] ? `${prices.propTable(off, L)}<ul class="why-list">${ck.map((c) => `<li class="${c.v > 0 ? "up" : c.v < 0 ? "down" : ""}"><i aria-hidden="true">${c.v > 0 ? "▲" : c.v < 0 ? "▼" : "–"}</i><span><b>${esc(c.k)}</b>${esc(c.t)}</span></li>`).join("")}</ul>` : ""}`;
+        ${prices.propLine(off, L)}${whyOpen[wk] ? `${prices.propTable(off, L)}<ul class="why-list">${ck.map((c) => `<li class="${c.v > 0 ? "up" : c.v < 0 ? "down" : ""}"><i aria-hidden="true">${c.v > 0 ? "▲" : c.v < 0 ? "▼" : "–"}</i><span><b>${esc(c.k)}</b>${esc(c.t)}</span></li>`).join("")}</ul>
+        <button type="button" class="btn btn-sm why-build" ${bld}>Build this bet ›</button>` : ""}`;
     }).join("");
+    const first = info.lines[0];
+    const head = buildAttr(sport.key, path, p.ev.id, p.ev.date, p.id, first?.k, first && !first.L.yes && first.sc?.down > first.sc?.up ? "under" : "over", first && !first.L.yes ? first.L.line : "");
     return `<article class="tp-card card">
-      <button type="button" class="tp-head" ${playerLink(sport.key, path, p.id)}>${face(name, a?.headshot?.href || headshot(path, p.id), me?.logo, "face-lg")}
+      <button type="button" class="tp-head" ${head} title="Build a bet on ${esc(name)}">${face(name, a?.headshot?.href || headshot(path, p.id), me?.logo, "face-lg")}
         <span class="hot-id"><b>${esc(name || "…")}</b><span>${me && opp ? `${me.homeAway === "home" ? "vs" : "at"} ${esc(opp.abbr)} · ` : ""}${esc(fmtWhen(p.ev.date))}</span>${it ? `<span class="pill ${injClass(it.status)}">${esc(it.status)}</span>` : ""}</span>
         <span class="tp-n" title="Bets DraftKings offers on this player"><b class="mono">${p.n}</b>bets</span></button>
-      ${rows}</article>`;
+      ${rows}
+      <div class="tp-foot"><button type="button" class="btn btn-sm" ${head}>${name ? `Build a bet on ${esc(name.split(" ").slice(-1)[0])}` : "Build a bet"} ›</button>
+        <button type="button" class="link-btn" ${playerLink(sport.key, path, p.id, first?.k)}>Last 10 games</button></div></article>`;
   }
   // props for one match
   const gameEvs = {};
@@ -3115,6 +3159,8 @@
       tm.tab = "schedule";
       return go("team", sk, leagueIdx(sp, path), id);
     }
+    if (t.dataset.build) return openBuild(t.dataset.build);
+    if (t.hasAttribute("data-build-player")) return buildFromPlayer();
     if (t.dataset.playerLink) {
       const [sk, path, id, stat, line] = t.dataset.playerLink.split("|");
       return go("player", sk, leagueIdx(window.sportByKey(sk), path), id, { stat: stat || "", line: line || "" });
@@ -3396,6 +3442,38 @@
       odds: leg.odds != null ? fmtOdds(leg.odds) : "", player: String(leg.playerId || ""), stat: leg.stat || "", picking: leg.market === "prop",
     };
     if (leg.kind === "team" && leg.market === "prop") loadRosters(m);
+    renderBoardList();
+    const ed = $("[data-editor]");
+    if (ed) ed.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  // open Build a bet on a game with the player (and stat, side, line) already chosen:
+  // used from Top props, a game's Props tab and the player page, so a player is always one tap from a bet
+  const buildAttr = (sk, path, eid, date, pid, stat, side, line) => `data-build="${esc([sk, path, eid, date ? apiDate(ymdLocal(new Date(date))) : "", pid, stat || "", side || "", line ?? ""].join("|"))}"`;
+  async function openBuild(key) {
+    const [sk, path, eid, ymd, pid, stat, side, line] = key.split("|");
+    const sport = window.sportByKey(sk);
+    if (!sport || !eid || !pid) return;
+    setLeague(sport.key, leagueIdx(sport, path));
+    board.auto = false; board.replace = null; board.pq = "";
+    if (usesDate(sport)) {
+      const d = ymd ? `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}` : ymdLocal();
+      board.date = d < ymdLocal() ? ymdLocal() : d;
+    }
+    view = "build";
+    history.pushState(null, "", hashFor("build"));
+    renderAll();
+    window.scrollTo({ top: 0 });
+    await loadBoard();
+    const m = board.byId[String(eid)];
+    if (!m) return toast("That game isn't open for betting anymore.");
+    board.draft = { mid: m.mid, market: "prop", pick: "", side: side === "under" ? "under" : "over", line: line ?? "", odds: "", player: String(pid), stat: stat || FAMILIES[sport.family].props[0].k, picking: false };
+    loadRosters(m);
+    if (sport.props) {
+      const c = propLines(curPath(), m.eventId, sport.family);
+      const fill = () => { if (board.draft?.mid === m.mid && board.draft.player === String(pid)) { fillProp(m); renderBoardList(); } };
+      if (c.busy && c.p) c.p.then(fill, () => {}); else fill();
+    }
     renderBoardList();
     const ed = $("[data-editor]");
     if (ed) ed.scrollIntoView({ block: "center", behavior: "smooth" });

@@ -1468,3 +1468,13 @@ span.ph-new { display: flex; gap: 8px; }
 .sh-img { background: #fff; }
 .sh-img img { width: 100%; height: 100%; object-fit: cover; }
 .mn-bet.is-new { background: var(--accent-soft); box-shadow: -12px 0 0 var(--accent-soft), 12px 0 0 var(--accent-soft); border-radius: 6px; transition: background 1s, box-shadow 1s; }
+
+/* Build a bet from props cards and the player page */
+.tp-statbtn { display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tp-statbtn:hover b, .tp-statbtn:focus-visible b { color: var(--accent); }
+.tp-go { color: var(--accent); font-weight: 700; }
+.tp-foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--border); }
+.tp-card .why-build { margin: 0 0 14px; }
+.pl-build { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin: 0 0 18px; }
+.pl-build span { display: inline-flex; align-items: center; gap: 6px; }
+.pl-build img { width: 18px; height: 18px; object-fit: contain; }
