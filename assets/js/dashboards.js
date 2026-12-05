@@ -715,7 +715,7 @@
       const dec = allOdds ? legs.reduce((a, l) => a * toDec(l.odds), 1) : null;
       const am = dec ? (dec >= 2 ? Math.round((dec - 1) * 100) : Math.round(-100 / (dec - 1))) : null;
       const stake = Number(sl.stake) || 10;
-      return `${sl?.name ? `<p class="viz-note top">${esc(String(sl.name).replace(/^Slip (\d+)$/, "Parlay $1"))}${s.slips?.length > 1 ? ` · ${s.slips.length} parlays saved` : ""}</p>` : ""}<ul class="leg-list">${legs.map((l) => `<li><span class="tag">${esc(l.sportLabel || "")}</span><span class="ll-main">${esc(txt(l))}</span><span class="muted small">${esc(l.matchup || "")}</span>${l.odds != null ? `<span class="mono">${esc(fmtOdds(l.odds))}</span>` : ""}</li>`).join("")}</ul>
+      return `${sl?.name ? `<p class="viz-note top">${esc(String(sl.name).replace(/^(Slip|Parlay) \d+$/, "Parlay"))}${s.slips?.length > 1 ? ` · ${s.slips.length} parlays saved` : ""}</p>` : ""}<ul class="leg-list">${legs.map((l) => `<li><span class="tag">${esc(l.sportLabel || "")}</span><span class="ll-main">${esc(txt(l))}</span><span class="muted small">${esc(l.matchup || "")}</span>${l.odds != null ? `<span class="mono">${esc(fmtOdds(l.odds))}</span>` : ""}</li>`).join("")}</ul>
         <div class="ll-foot"><span>${legs.length} legs${am != null ? ` · <b class="mono">${fmtOdds(am)}</b> · $${stake} pays <b class="mono">$${(stake * dec).toFixed(2)}</b>` : ""}</span><a class="link-btn" href="index.html#parlays">Track live →</a></div>`;
     },
 

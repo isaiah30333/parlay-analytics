@@ -210,7 +210,7 @@ window.PASocial = function (S) {
       <textarea class="input" name="caption" rows="3" maxlength="${2000}" placeholder="Share a pick, a strategy, a result or a question" aria-label="Your post"></textarea>
       <div class="so-new-row">
         <input class="input" name="topic" list="soTopics" maxlength="40" placeholder="Topic, like Broncos vs Chiefs" aria-label="Topic (optional)" value="${ui.mode === "topic" ? esc(ui.topic) : ""}">
-        <select class="input" name="slip" aria-label="Attach a parlay"><option value="">No parlay attached</option>${mine.map((sl) => `<option value="${esc(sl.id)}">${esc(sl.name)} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}</option>`).join("")}</select>
+        <select class="input" name="slip" aria-label="Attach a parlay"><option value="">No parlay attached</option>${mine.map((sl) => `<option value="${esc(sl.id)}">${esc(S.slipLabel(sl, 40))} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}</option>`).join("")}</select>
         <button type="submit" class="btn btn-sm">Post</button></div>
       <label class="acct-check so-stake" hidden><input type="checkbox" name="showStake"> <span>Show my stake. Needed for the $ leaderboard; up to $1,000 counts.</span></label>
       <p class="mn-err" role="alert"></p>
@@ -224,7 +224,7 @@ window.PASocial = function (S) {
     const c = sl ? combined(sl.legs) : null;
     f.querySelector('[type="submit"]').disabled = true; err("");
     try {
-      const { id, rank } = await api("/posts", { caption, topic: f.topic.value, ...(sl ? { name: sl.name, legs: sl.legs, stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, showStake: f.showStake.checked } : {}) });
+      const { id, rank } = await api("/posts", { caption, topic: f.topic.value, ...(sl ? { name: S.slipLabel(sl, 40), legs: sl.legs, stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, showStake: f.showStake.checked } : {}) });
       if (sl) S.posted(sl, id);
       fresh(); ui.trending = null; f.reset(); render();
       toast(!sl ? "Posted" : rank?.price != null ? `Posted and ranked at ${fmtOdds(rank.price)}` : "Posted. Not ranked: see the post for why");
@@ -349,7 +349,7 @@ window.PASocial = function (S) {
   // Tail: copy someone's parlay to My Parlays. Signed in, it's also counted on the post, like a fork on GitHub.
   async function copy(id) {
     const p = findPost(id)[0];
-    S.addSlip({ name: `${p.name} (${p.username})`.slice(0, 30), stake: 10, legs: p.legs.map((l) => ({ ...l, id: Math.random().toString(36).slice(2, 10) })) });
+    S.addSlip({ name: (/^(Parlay|Slip)( \d+)?$/.test(p.name) ? `${p.username}'s parlay` : `${p.name} (${p.username})`).slice(0, 30), stake: 10, legs: p.legs.map((l) => ({ ...l, id: Math.random().toString(36).slice(2, 10) })) });
     toast("Tailed: copied to My Parlays");
     if (!me() || p.tailed) return;
     update(id, (x) => { x.tailed = true; x.tails++; });
@@ -367,7 +367,7 @@ window.PASocial = function (S) {
     if (started.length) return toast(started.length === sl.legs.length ? "These games have started. Post parlays before the first game starts." : "A game in this parlay has started. Post parlays before the first game starts.");
     const c = combined(sl.legs);
     dlg.innerHTML = `<form class="acct-in" novalidate><header><h2>Post to Social</h2><button type="button" class="x" data-so-close aria-label="Close">×</button></header>
-      <p class="muted small">${esc(sl.name)} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}${c ? ` · ${fmtOdds(c.am)}` : ""}</p>
+      <p class="muted small">${esc(S.slipLabel(sl, 40))} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}${c ? ` · ${fmtOdds(c.am)}` : ""}</p>
       <label class="fld"><span>Say something (optional)</span><textarea class="input" name="caption" rows="3" maxlength="2000" placeholder="Why you like it"></textarea></label>
       <label class="fld"><span>Topic (optional)</span><input class="input" name="topic" list="soDlgTopics" maxlength="40" placeholder="Follow my parlay"><datalist id="soDlgTopics">${[...new Set([...STARTERS, ...sl.legs.map((l) => l.matchup).filter(Boolean)])].map((t) => `<option value="${esc(t)}">`).join("")}</datalist></label>
       <label class="acct-check"><input type="checkbox" name="showStake"> <span>Show my stake (${money(sl.stake)}). Needed for the $ leaderboard; up to $1,000 counts.</span></label>
@@ -382,7 +382,7 @@ window.PASocial = function (S) {
       e.preventDefault();
       f.querySelector('[type="submit"]').disabled = true;
       try {
-        const { id, rank } = await api("/posts", { name: sl.name, legs: sl.legs, stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, caption: f.caption.value, topic: f.topic.value, showStake: f.showStake.checked });
+        const { id, rank } = await api("/posts", { name: S.slipLabel(sl, 40), legs: sl.legs, stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, caption: f.caption.value, topic: f.topic.value, showStake: f.showStake.checked });
         dlg.close(); fresh(); ui.trending = null; S.posted(sl, id);
         toast(rank?.price != null ? `Posted and ranked at ${fmtOdds(rank.price)}` : "Posted. Not ranked: see the post for why");
       } catch (x) { f.querySelector(".mn-err").textContent = x.message; f.querySelector('[type="submit"]').disabled = false; }

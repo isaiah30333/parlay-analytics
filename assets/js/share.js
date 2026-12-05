@@ -12,6 +12,7 @@
 window.PAShare = function (S) {
   "use strict";
   const { esc, toast, fmtOdds, money, slipTitle, slipStatus, slipPrice } = S;
+  const nm = (sl, max) => (S.slipLabel ? S.slipLabel(sl, max) : sl.name);
   const touch = matchMedia("(pointer: coarse)").matches;
   const img = (n) => `<img src="assets/img/social/${n}.png" alt="">`;
   const svg = (body, bg) => `<span class="sh-ico" style="background:${bg}"><svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg></span>`;
@@ -41,7 +42,7 @@ window.PAShare = function (S) {
     const c = slipPrice(sl), st = slipStatus(sl.legs);
     const w = winOf(sl), n = `${sl.legs.length}-leg${sl.legs.length === 1 ? " bet" : " parlay"}`;
     const lines = [w ? (stake ? `💰 Cashed! Won ${money(w.won)} on a ${n} at ${fmtOdds(w.am)}` : `💰 Cashed a ${n} at ${fmtOdds(w.am)}!`)
-      : `🎯 ${sl.name} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}${c ? ` · ${fmtOdds(c.am)}` : ""}${st.title && st.title !== "Not started" && st.title !== "Empty" ? ` · ${st.title}` : ""}`];
+      : `🎯 ${nm(sl, 60)} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}${c ? ` · ${fmtOdds(c.am)}` : ""}${st.title && st.title !== "Not started" && st.title !== "Empty" ? ` · ${st.title}` : ""}`];
     sl.legs.forEach((l, i) => {
       const r = st.results[i], mark = r.cls === "won" ? "✅ " : r.cls === "lost" ? "❌ " : r.cls === "push" || r.cls === "void" ? "➖ " : "";
       lines.push(`${i + 1}. ${mark}${slipTitle(l)}${l.matchup ? ` (${l.matchup})` : ""}${l.odds != null ? ` ${fmtOdds(l.odds)}` : ""}`);
@@ -68,7 +69,7 @@ window.PAShare = function (S) {
       ["copy", "Copy message", ICON.copy], ["link", "Copy link", ICON.link],
       ...(S.post && !sl.posted ? [["social", "Post on Social", ICON.social]] : []),
     ];
-    dlg.innerHTML = `<div class="acct-in"><header><h2>${w ? `Share your win: ${esc(money(w.won))}` : `Share ${esc(sl.name)}`}</h2><button type="button" class="x" data-sh-close aria-label="Close">×</button></header>
+    dlg.innerHTML = `<div class="acct-in"><header><h2>${w ? `Share your win: ${esc(money(w.won))}` : `Share ${esc(nm(sl, 40))}`}</h2><button type="button" class="x" data-sh-close aria-label="Close">×</button></header>
       <div class="sh-looks" role="group" aria-label="Picture style">
         <button type="button" data-sh-look="sticker">Sticker</button><button type="button" data-sh-look="card">Full card</button></div>
       <button type="button" class="sh-prev" data-sh="pic" aria-label="Save or share the picture"><img alt="Picture of the parlay"></button>
@@ -110,7 +111,7 @@ window.PAShare = function (S) {
   }
   const E = encodeURIComponent;
   async function go(k) {
-    const sl = cur.sl, title = `${sl.name}: ${sl.legs.length}-leg parlay`;
+    const sl = cur.sl, title = `${nm(sl, 60)}: ${sl.legs.length}-leg parlay`;
     if (k === "sms") location.href = `sms:?&body=${E(full())}`;
     else if (k === "whatsapp") open(`https://wa.me/?text=${E(full())}`);
     else if (k === "x") open(`https://x.com/intent/post?text=${E(msg())}&url=${E(cur.url)}`);
@@ -165,7 +166,7 @@ window.PAShare = function (S) {
       g.save(); g.translate(W - 200, 140); g.rotate(-0.16); g.strokeStyle = "#19d38f"; g.lineWidth = 6; round(g, -130, -48, 260, 96, 16); g.stroke();
       g.fillStyle = "#19d38f"; g.font = F(900, 56); g.textAlign = "center"; g.fillText("WINNER", 0, 20); g.restore(); g.textAlign = "left";
     }
-    g.fillStyle = "#fff"; g.font = F(800, 64); g.fillText(fit(g, sl.name, R - L), L, 300);
+    g.fillStyle = "#fff"; g.font = F(800, 64); g.fillText(fit(g, nm(sl, 90), R - L), L, 300);
     // the odds on the right, the leg count on the left, in whatever room the odds leave
     g.font = F(800, 88); const odds = c ? fmtOdds(c.am) : "", ow = g.measureText(odds).width;
     g.fillStyle = "#19d38f"; g.textAlign = "right"; g.fillText(odds, R, 395); g.textAlign = "left";

@@ -132,7 +132,7 @@
     if (Array.isArray(s)) s = { legs: s };
     if (!s || typeof s !== "object") s = {};
     const clean = (sl, i) => ({
-      id: sl.id || uid(), name: String(sl.name || `Parlay ${i + 1}`).replace(/^Slip (\d+)$/, "Parlay $1").slice(0, 30),
+      id: sl.id || uid(), name: String(sl.name || "Parlay").replace(/^(Slip|Parlay) \d+$/, "Parlay").slice(0, 30),
       legs: (Array.isArray(sl.legs) ? sl.legs : []).map(migrate).filter(Boolean),
       stake: Number(sl.stake) > 0 ? Number(sl.stake) : 10,
       ...(sl.placed?.book && /^\d{4}-\d\d-\d\d$/.test(sl.placed.at) ? { placed: { book: String(sl.placed.book).slice(0, 40), at: sl.placed.at, odds: Math.abs(sl.placed.odds) >= 100 ? Number(sl.placed.odds) : null, free: !!sl.placed.free,
@@ -165,8 +165,9 @@
   }
   // "Parlay N": one more than the highest open parlay with picks, so they stay in order,
   // and numbering starts over at 1 once everything open is finished
-  const AUTO = /^Parlay (\d+)$/;
-  const nextName = (skip) => `Parlay ${Math.max(0, ...state.slips.filter((x) => x !== skip && !x.done && x.legs.length).map((x) => Number((x.name.match(AUTO) || [])[1]) || 0)) + 1}`;
+  // parlays aren't numbered: one you haven't named shows its legs instead ("Lions · Bears -3.5 · O40.5 CIN/CLE")
+  const AUTO = /^Parlay$/;
+  const nextName = () => "Parlay";
   function newSlip() {
     const sl = { id: uid(), name: nextName(), legs: [], stake: state.slip?.stake || 10 };
     state.slips.push(sl);
@@ -587,6 +588,28 @@
       case "top": return `Top ${leg.line} finish`;
     }
     return "";
+  }
+  const nick = (n) => String(n || "").trim().split(/\s+/).slice(-1)[0] || "";
+  function legShort(l) {
+    const ou = `${l.side === "under" ? "U" : "O"}${l.line ?? ""}`, game = String(l.matchup || "").replace(/ (at|vs\.?) /, "/");
+    switch (l.market) {
+      case "ml": case "winner": case "win": return nick(l.pick);
+      case "spread": return `${nick(l.pick)} ${fmtLine(l.line)}`;
+      case "teamTotal": return `${nick(l.pick)} ${ou}`;
+      case "total": case "games": case "rounds": return `${ou}${game ? " " + game : ""}`;
+      case "draw": return `Draw${game ? " " + game : ""}`;
+      case "top": return `${nick(l.pick)} top ${l.line}`;
+      case "prop": { const pr = propOf(famOf(l), l.stat); return `${nick(l.pick)} ${pr ? (pr.yes ? pr.label : `${ou} ${pr.label.toLowerCase()}`) : "prop"}`; }
+    }
+    return nick(l.pick) || betText(l);
+  }
+  // what to call a parlay: its own name if you gave it one, otherwise its legs
+  function slipLabel(sl, max = 60) {
+    if (!sl) return "Parlay";
+    if (sl.name && !AUTO.test(sl.name)) return sl.name;
+    if (!sl.legs?.length) return "Parlay";
+    const t = sl.legs.map(legShort).join(" · ");
+    return t.length > max ? t.slice(0, max - 1).replace(/[\s·]+$/, "") + "…" : t;
   }
   function slipTitle(leg) {
     if (leg.market === "total" || leg.market === "rounds" || leg.market === "distance" || leg.market === "games" || leg.market === "draw") return betText(leg);
@@ -1222,7 +1245,7 @@
       : d.market === "ml" && fam?.draw ? "90 minutes plus stoppage time" : "";
     return `
       <div class="editor" data-editor>
-        ${board.replace ? `<p class="replace-banner">Changing a leg in <b>${esc(state.slip.name)}</b>. </p>` : ""}
+        ${board.replace ? `<p class="replace-banner">Changing a leg in <b>${esc(slipLabel(state.slip, 40))}</b>. </p>` : ""}
         ${d.market === "prop"
           ? `<div class="editor-row">${betField}</div>${pre}${d.player && !d.picking ? `<div class="editor-row">${f}</div>` : ""}`
           : `<div class="editor-row">${betField}${f}</div>`}
@@ -1301,7 +1324,7 @@
       else state.legs.push(leg);
       board.replace = null; board.draft = null;
       save();
-      toast(`Updated ${sl?.name || state.slip.name}: ${slipTitle(leg)}`);
+      toast(`Updated ${slipLabel(sl || state.slip, 40)}: ${slipTitle(leg)}`);
       renderBoardList();
       setView("track");
       refresh();
@@ -1335,7 +1358,7 @@
     const sl = state.slip;
     if (!sl.legs.length) return toast("Add a pick first, then bookmark it.");
     newSlip(); ui.tray = false; renderAll();
-    toast(`${sl.name} bookmarked. You're on a new parlay.`, () => { workOn(sl.id); save(); renderAll(); });
+    toast(`${slipLabel(sl, 40)} bookmarked. You're on a new parlay.`, () => { workOn(sl.id); save(); renderAll(); });
   }
   // the open tray closes on Escape or a tap anywhere else
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.tray) { ui.tray = false; renderTray(); } });
@@ -1355,7 +1378,7 @@
           <button type="button" class="btn btn-ghost btn-sm" data-tk-share="${esc(sl.id)}">Share</button><button type="button" class="btn btn-ghost btn-sm" data-bookmark>Bookmark</button><button type="button" class="btn btn-ghost btn-sm" data-view="track">Open parlay</button><button type="button" class="btn btn-sm" data-tk-place="${esc(sl.id)}">Place it</button></div></div>` : ""}
       <div class="pt-bar">
         <button type="button" class="pt-sum" data-tray aria-expanded="${!!ui.tray}" aria-controls="trayPanel">
-          <span class="pt-n">${n}</span><span class="pt-txt"><b>${esc(sl.name)}</b><span>${addedLeg ? `Added ${esc(slipTitle(addedLeg))}` : `${n} ${n === 1 ? "pick" : "picks"}${ui.tray ? "" : " · tap to see them"}`}</span></span>
+          <span class="pt-n">${n}</span><span class="pt-txt"><b>${esc(slipLabel(sl, 40))}</b><span>${addedLeg ? `Added ${esc(slipTitle(addedLeg))}` : `${n} ${n === 1 ? "pick" : "picks"}${ui.tray ? "" : " · tap to see them"}`}</span></span>
           <b class="mono">${c ? fmtOdds(c.am) : ""}</b><span class="pt-chev" aria-hidden="true">${ui.tray ? "▾" : "▴"}</span></button>
         ${addedLeg ? `<button type="button" class="link-btn" data-undo-add>Undo</button>` : ""}</div>`;
   }
@@ -1665,7 +1688,7 @@
     return `<article data-ticket="${id}" class="ticket card is-${st.cls} ${sl.id === state.active ? "is-active" : ""}">
       <header class="tk-head">
         <div class="tk-title">
-          <h3>${esc(sl.name)}</h3>
+          <h3>${esc(slipLabel(sl, 90))}</h3>
           <span class="pill ${st.cls}">${esc(st.title)}</span>
           <span class="muted small">${sl.done ? `${new Date(sl.done).toLocaleDateString([], { month: "short", day: "numeric" })} · ` : ""}${sl.legs.length} ${sl.legs.length === 1 ? "leg" : "legs"}${st.live ? ` · ${st.live} live` : ""}</span>
           ${sl.placed ? `<span class="pill oncourt">Placed at ${esc(sl.placed.book)}</span>` : ""}
@@ -2668,8 +2691,8 @@
     const ath = new Set(), tms = new Set();
     (a.categories || []).forEach((c) => { const aid = c.athleteId || c.athlete?.id; const tid = c.teamId || c.team?.id; if (aid) ath.add(String(aid)); if (tid) tms.add(String(tid)); });
     for (const sl of state.slips) for (const l of sl.legs) {
-      if (l.playerId && ath.has(String(l.playerId))) return `About ${l.pick} (${sl.name})`;
-      if (l.teamId && tms.has(String(l.teamId)) && l.market !== "prop") return `About a team in ${sl.name}`;
+      if (l.playerId && ath.has(String(l.playerId))) return `About ${l.pick} (${slipLabel(sl, 40)})`;
+      if (l.teamId && tms.has(String(l.teamId)) && l.market !== "prop") return `About a team in ${slipLabel(sl, 40)}`;
     }
     return "";
   }
@@ -3120,7 +3143,7 @@
     const [eid, market, pick, side] = key.split("|"), ev = evOf(eid), sport = curSport();
     if (!ev) return;
     const had = findLeg({ eventId: eid, market, pick, side });
-    if (had) { state.legs = state.legs.filter((l) => l !== had); toast(`Removed from ${state.slip.name}`); }
+    if (had) { state.legs = state.legs.filter((l) => l !== had); toast(`Removed from ${slipLabel(state.slip, 40)}`); }
     else {
       const t = ev.teams.find((x) => x.id === pick), o = ev.odds;
       const leg = { id: uid(), sport: sport.key, sportLabel: curLabel(), path: curPath(), kind: "team", eventId: eid, compId: null, date: apiDate(ymdLocal(new Date(ev.date))), market, matchup: `${ev.teams[0].abbr} at ${ev.teams[1].abbr}`, teams: ev.teams.map((x) => ({ id: x.id, abbr: x.abbr, logo: x.logo })) };
@@ -3168,7 +3191,7 @@
     const a = cache[urls.athlete(path, pid)]?.data?.athlete;
     if (!ev || !L || !a) return;
     const had = findLeg({ eventId: eid, market: "prop", player: pid, stat, side: L.yes ? "" : side });
-    if (had) { state.legs = state.legs.filter((l) => l !== had); toast(`Removed from ${state.slip.name}`); }
+    if (had) { state.legs = state.legs.filter((l) => l !== had); toast(`Removed from ${slipLabel(state.slip, 40)}`); }
     else {
       const leg = {
         id: uid(), sport: sport.key, sportLabel: curLabel(), path, kind: "team", eventId: eid, compId: null, date: apiDate(ymdLocal(new Date(ev.date))),
@@ -3372,16 +3395,14 @@
       if (!sl) return;
       delete sl.done; sl.legs.forEach((l) => delete l.final);
       save(); renderAll(); refresh();
-      return toast(`${sl.name} is open again`);
+      return toast(`${slipLabel(sl, 40)} is open again`);
     }
     if (t.hasAttribute("data-slip-add")) {
-      if (!state.legs.length) return toast("Tap any line in a sport to start your next parlay.");
-      const sl = newSlip();   // the one you were on stays, bookmarked
-      if (ui.tab !== "open") { ui.tab = "open"; history.pushState(null, "", "#parlays"); }
-      ui.fresh = sl.id;
-      renderAll(); schedule();
-      [...document.querySelectorAll(".ticket")].find((x) => x.dataset.ticket === sl.id)?.scrollIntoView({ block: "center", behavior: "smooth" });
-      return;
+      // a fresh parlay (the one you were on stays, bookmarked), then straight to the games to fill it
+      const had = state.legs.length ? slipLabel(state.slip, 30) : "";
+      if (had) newSlip();
+      nav(hashFor("build"));
+      return toast(had ? `${had} is bookmarked. Tap any line to start your new parlay.` : "Tap any line to start your parlay. Switch sports up top.");
     }
     if (t.dataset.remove) {
       const sl = slipOfLeg(t.dataset.remove);
@@ -3399,7 +3420,7 @@
       const was = state.active, sl = state.slips.find((x) => x.id === t.dataset.tkWork);
       if (!sl) return;
       workOn(sl.id); save(); renderAll(); scrollTo({ top: 0, behavior: "smooth" });
-      return toast(`Now working on ${sl.name}`);
+      return toast(`Now working on ${slipLabel(sl, 40)}`);
     }
     if (t.dataset.tkAdd) {
       state.active = t.dataset.tkAdd; save();
@@ -3411,8 +3432,8 @@
     if (t.dataset.tkPost) return soc.post(state.slips.find((x) => x.id === t.dataset.tkPost));
     if (t.dataset.tkRename) {
       const sl = state.slips.find((x) => x.id === t.dataset.tkRename);
-      const n = sl && prompt("Name this parlay:", sl.name);
-      if (n && n.trim()) { sl.name = n.trim().slice(0, 30); save(); renderAll(); }
+      const n = sl && prompt("Name this parlay (leave it empty to show its legs):", AUTO.test(sl.name) ? "" : sl.name);
+      if (n != null) { sl.name = n.trim().slice(0, 30) || "Parlay"; save(); renderAll(); }
       return;
     }
     if (t.dataset.tkDel) {
@@ -3422,7 +3443,7 @@
       const unkeep = sl.placed && sl.legs.length ? cash.keep(sl) : null;
       state.slips.splice(i, 1);
       ensureOpen(); save(); renderAll(); schedule();
-      return toast(unkeep ? `${sl.name} deleted. The bet stays in Money.` : `${sl.name} deleted`, () => { unkeep?.(); state.slips.splice(i, 0, sl); if (!sl.done) state.active = was; save(); renderAll(); schedule(); });
+      return toast(unkeep ? `${slipLabel(sl, 40)} deleted. The bet stays in Money.` : `${slipLabel(sl, 40)} deleted`, () => { unkeep?.(); state.slips.splice(i, 0, sl); if (!sl.done) state.active = was; save(); renderAll(); schedule(); });
     }
     if (t.hasAttribute("data-cancel-replace")) { board.replace = null; board.draft = null; renderBoardList(); return setView("track"); }
     const act = t.dataset.act;
@@ -3435,7 +3456,7 @@
       if (had) {   // tap again to take it off
         state.legs = state.legs.filter((l) => l !== had);
         save(); renderBoardList(); renderAll(); schedule();
-        return toast(`Removed from ${state.slip.name}`);
+        return toast(`Removed from ${slipLabel(state.slip, 40)}`);
       }
       board.draft = { mid: m.mid, market, pick, side, player: "", stat: "" };
       applyDefaults(m, board.draft);
@@ -3675,15 +3696,15 @@
   });
 
   const fb = window.PAFeedback({ $, esc, toast });
-  const addSlip = (sl) => { if (!addOther(sl)) toast(`${sl.name} is bookmarked in My Parlays`); };
-  const soc = window.PASocial({ $, esc, toast, nav, legPic, slipTitle, legMini, slipStatus, combined, fmtOdds, money, addSlip,
+  const addSlip = (sl) => { if (!addOther(sl)) toast(`${slipLabel(sl, 40)} is bookmarked in My Parlays`); };
+  const soc = window.PASocial({ $, esc, toast, nav, legPic, slipTitle, slipLabel, legMini, slipStatus, combined, fmtOdds, money, addSlip,
     game: (leg) => games[gameKey(leg)], view: () => view, changed: () => refresh(), slips: () => state.slips,
     gameHref: (sk, path, id) => ext.gameHref(sk, leagueIdx(window.sportByKey(sk), path), id),
     posted: (sl, id) => { sl.posted = id; save(); renderAll(); },
     unposted: (id) => { state.slips.forEach((sl) => { if (sl.posted === id) delete sl.posted; }); save(); },
   });
   socialLegs = soc.legs;
-  const shr = window.PAShare({ esc, toast, fmtOdds, money, slipTitle, slipStatus, slipPrice, slipResult, post: soc.on ? (sl) => soc.post(sl) : null });
+  const shr = window.PAShare({ esc, toast, fmtOdds, money, slipTitle, slipLabel, slipStatus, slipPrice, slipResult, post: soc.on ? (sl) => soc.post(sl) : null });
 
   window.PASlipIn({
     $, esc, getJSON, urls, teamOf, awayHome, propOf, FAMILIES, fmtOdds, fmtWhen, parseOddsInput, ymdLocal, uid, toast, nav, slipTitle, legPic, ...ext._, form: cash.form, fld: cash.fld, bookSel: cash.bookSel,
