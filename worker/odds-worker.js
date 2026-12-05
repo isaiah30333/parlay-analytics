@@ -9,7 +9,7 @@
      ODDS_KEY          secret        your key from the-odds-api.com
      CACHE             KV namespace  where odds answers are saved
      DB                D1 database   accounts and saved data (tables are made on first use)
-     GOOGLE_CLIENT_ID  text          the Client ID from Google Cloud, same as googleClientId in config.js
+     GOOGLE_CLIENT_ID  text          optional: another Google Client ID to accept (the site's own is SITE_CLIENT_ID below)
      DAILY_CREDITS     text          optional, 15 if not set (the free plan is 500 a month)
      LINES_MINUTES     text          optional, 240 if not set: how old game lines can get
      PROPS_MINUTES     text          optional, 240 if not set: how old player props can get
@@ -158,7 +158,7 @@ async function verifyGoogle(token, clientId) {
   const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, unb64url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
   const now = Date.now() / 1000;
   if (!ok) return { why: "signature" };
-  if (body.aud !== clientId) return { why: "client-id" };
+  if (!clientId.includes(body.aud)) return { why: "client-id" };
   if (!["accounts.google.com", "https://accounts.google.com"].includes(body.iss)) return { why: "issuer" };
   if (!(body.exp > now) || (body.iat && body.iat > now + 300)) return { why: "expired" };
   if (!body.sub) return { why: "account" };
@@ -167,6 +167,9 @@ async function verifyGoogle(token, clientId) {
 }
 // pasting into Cloudflare can bring along spaces, line breaks or quote marks
 const cleanId = (v) => String(v || "").trim().replace(/^["']|["']$/g, "").trim();
+// The site's Client ID (same as googleClientId in config.js). It's public, so it lives here too:
+// sign-in works even if the GOOGLE_CLIENT_ID setting in Cloudflare is missing or pasted wrong.
+const SITE_CLIENT_ID = "473768009863-ov0n4cs3u4vmjvjkn3d84dtb08gdj33p.apps.googleusercontent.com";
 
 const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, picture: u.picture, email: u.email, ready: !!(u.username && u.adult_at) });
 const cookieOf = (req) => (req.headers.get("Cookie") || "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === COOKIE)?.[1] || "";
@@ -186,7 +189,7 @@ async function account(req, env, url, send) {
   await ensureSchema(env.DB);
 
   if (path === "/auth/google" && method === "POST") {
-    const g = await verifyGoogle((await body()).credential, cleanId(env.GOOGLE_CLIENT_ID));
+    const g = await verifyGoogle((await body()).credential, [SITE_CLIENT_ID, cleanId(env.GOOGLE_CLIENT_ID)].filter(Boolean));
     if (g.why) return send({ error: `That sign-in didn't check out (${g.why}). Try again.`, why: g.why }, 401);
     let u = await env.DB.prepare("SELECT * FROM users WHERE google_sub = ?").bind(g.sub).first();
     if (u) await env.DB.prepare("UPDATE users SET email = ?, name = ?, picture = ?, seen_at = ? WHERE id = ?").bind(g.email || null, g.name || null, g.picture || null, now, u.id).run();
@@ -425,14 +428,14 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: ours ? { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": acct ? "GET, POST, PUT" : "GET",
       ...(acct ? { "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Credentials": "true", "Access-Control-Max-Age": "86400" } : {}) } : {} });
     if (acct) {
-      if (!env.DB || !env.GOOGLE_CLIENT_ID) return send({ error: "Accounts aren't set up yet" }, 503);
+      if (!env.DB) return send({ error: "Accounts aren't set up yet" }, 503);
       // only our own pages may use an account, so another site can't act for a signed-in visitor
       if (!ours) return send({ error: "Not allowed" }, 403);
       try { return await account(req, env, url, send); } catch (_) { return send({ error: "server" }, 500); }
     }
     if (req.method !== "GET") return send({ error: "GET only" }, 405);
     const ready = { key: !!env.ODDS_KEY, cache: !!env.CACHE };
-    if (url.pathname === "/status") return send({ ok: ready.key && ready.cache, ...ready, accounts: !!env.DB && !!env.GOOGLE_CLIENT_ID, dailyLimit: Number(env.DAILY_CREDITS) || 15, usedToday: ready.cache ? Number(await env.CACHE.get("spend:" + today())) || 0 : null, leftThisMonth: ready.cache ? Number(await env.CACHE.get("left")) || null : null });
+    if (url.pathname === "/status") return send({ ok: ready.key && ready.cache, ...ready, accounts: !!env.DB, dailyLimit: Number(env.DAILY_CREDITS) || 15, usedToday: ready.cache ? Number(await env.CACHE.get("spend:" + today())) || 0 : null, leftThisMonth: ready.cache ? Number(await env.CACHE.get("left")) || null : null });
     if (!ready.key || !ready.cache) return send({ error: "Not set up yet" }, 503);
     const league = url.searchParams.get("league") || "", L = Object.hasOwn(LEAGUES, league) ? LEAGUES[league] : null;
     if (!L) return send({ error: "Unknown league" }, 404);
