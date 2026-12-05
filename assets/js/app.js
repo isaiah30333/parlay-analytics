@@ -163,11 +163,12 @@
     Object.defineProperty(s, "stake", { get: () => cur().stake, set: (v) => { cur().stake = v; }, enumerable: false });
     return s;
   }
-  // "Parlay N": the lowest number no open parlay is using, so numbers don't keep climbing
+  // "Parlay N": one more than the highest open parlay with picks, so they stay in order,
+  // and numbering starts over at 1 once everything open is finished
+  const AUTO = /^Parlay (\d+)$/;
+  const nextName = (skip) => `Parlay ${Math.max(0, ...state.slips.filter((x) => x !== skip && !x.done && x.legs.length).map((x) => Number((x.name.match(AUTO) || [])[1]) || 0)) + 1}`;
   function newSlip() {
-    const used = new Set(state.slips.filter((x) => !x.done).map((x) => Number((x.name.match(/^Parlay (\d+)$/) || [])[1]) || 0));
-    let n = 1; while (used.has(n)) n++;
-    const sl = { id: uid(), name: `Parlay ${n}`, legs: [], stake: state.slip?.stake || 10 };
+    const sl = { id: uid(), name: nextName(), legs: [], stake: state.slip?.stake || 10 };
     state.slips.push(sl);
     state.active = sl.id;
     save();
@@ -186,9 +187,15 @@
   // placed) or placed (being tracked). Once the working one is placed, a fresh one takes its place.
   const building = (sl) => !!sl && !sl.done && !sl.placed;
   function ensureOpen() {
-    if (building(state.slips.find((x) => x.id === state.active))) return;
-    const empty = state.slips.find((x) => building(x) && !x.legs.length);
-    if (empty) state.active = empty.id; else newSlip();
+    if (!building(state.slips.find((x) => x.id === state.active))) {
+      const empty = state.slips.find((x) => building(x) && !x.legs.length);
+      if (empty) state.active = empty.id; else newSlip();
+    }
+    // a parlay with nothing in it is just the blank one waiting for picks: only that one is kept,
+    // and its number follows the others ("Parlay 3" after Parlay 2, never "Parlay 1" below it)
+    const cur = state.slip;
+    state.slips = state.slips.filter((x) => x === cur || x.done || x.legs.length);
+    if (!cur.legs.length && AUTO.test(cur.name)) cur.name = nextName(cur);
   }
   // switch the working parlay; the one you leave stays bookmarked (or goes away if it was empty)
   function workOn(id) {
@@ -1343,7 +1350,7 @@
         <ol class="pt-legs">${legs.map((l) => `<li><span class="pt-leg"><b>${esc(slipTitle(l))}</b><span class="muted small">${esc(l.sportLabel || "")}${l.matchup ? " · " + esc(l.matchup) : ""}</span></span>
           <span class="mono small">${l.odds != null ? fmtOdds(l.odds) : "—"}</span><button type="button" class="x" data-remove="${esc(l.id)}" aria-label="Take ${esc(slipTitle(l))} off">×</button></li>`).join("")}</ol>
         <div class="pt-act">${c ? `<span class="muted small">${money(sl.stake)} pays ${money(sl.stake * c.dec)}</span>` : ""}<span class="tk-spacer"></span>
-          <button type="button" class="btn btn-ghost btn-sm" data-tk-share="${esc(sl.id)}">Share</button><button type="button" class="btn btn-ghost btn-sm" data-bookmark>Bookmark</button><button type="button" class="btn btn-sm" data-view="track">Open parlay</button></div></div>` : ""}
+          <button type="button" class="btn btn-ghost btn-sm" data-tk-share="${esc(sl.id)}">Share</button><button type="button" class="btn btn-ghost btn-sm" data-bookmark>Bookmark</button><button type="button" class="btn btn-ghost btn-sm" data-view="track">Open parlay</button><button type="button" class="btn btn-sm" data-tk-place="${esc(sl.id)}">Place it</button></div></div>` : ""}
       <div class="pt-bar">
         <button type="button" class="pt-sum" data-tray aria-expanded="${!!ui.tray}" aria-controls="trayPanel">
           <span class="pt-n">${n}</span><span class="pt-txt"><b>${esc(sl.name)}</b><span>${addedLeg ? `Added ${esc(slipTitle(addedLeg))}` : `${n} ${n === 1 ? "pick" : "picks"}${ui.tray ? "" : " · tap to see them"}`}</span></span>
@@ -1532,9 +1539,8 @@
     if (hist) { $("#tickets").innerHTML = past.length ? historyHTML(past) + past.map(ticketHTML).join("") : `<p class="muted pad center">Nothing here yet. Use "Move to history" on a parlay when you're done with it.</p>`; return; }
     const done = openAll.filter(isSettled), cur = state.slip;
     const sec = (title, list, note = "") => list.length ? `<h2 class="tk-sec">${title}${note ? ` <span class="muted small">${note}</span>` : ""}</h2>${list.map(ticketHTML).join("")}` : "";
-    const curHTML = openAll.includes(cur) ? ticketHTML(cur) : `<div class="card tk-new"><b>${esc(cur.name)} is empty.</b> <span class="muted">Tap any line in a sport to add it.</span></div>`;
     $("#tickets").innerHTML = (done.length ? `<div class="tk-clear card"><span>${done.length === 1 ? `${esc(done[0].name)} is finished.` : `${done.length} parlays are finished.`}</span><button type="button" class="btn btn-sm" data-done-all>Move to history</button></div>` : "")
-      + `<h2 class="tk-sec">Building now</h2>${curHTML}`
+      + (openAll.includes(cur) ? `<h2 class="tk-sec">Building now</h2>${ticketHTML(cur)}` : "")   // a blank parlay waiting for picks isn't shown
       + sec("Placed", openAll.filter((sl) => sl.placed), "bets you placed, followed live")
       + sec("Bookmarked", openAll.filter((sl) => sl !== cur && !sl.placed), "saved for later");
   }
@@ -3152,7 +3158,7 @@
       return toast(`${sl.name} is open again`);
     }
     if (t.hasAttribute("data-slip-add")) {
-      if (!state.legs.length) return toast(`You're already on a new parlay: ${state.slip.name}. Tap any line in a sport to add it.`);
+      if (!state.legs.length) return toast("Tap any line in a sport to start your next parlay.");
       const sl = newSlip();   // the one you were on stays, bookmarked
       if (ui.tab !== "open") { ui.tab = "open"; history.pushState(null, "", "#parlays"); }
       ui.fresh = sl.id;

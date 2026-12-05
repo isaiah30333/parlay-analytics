@@ -729,7 +729,6 @@ body:has(.slip-bar:not([hidden])) .page { padding-bottom: 120px; }
 .tk-sec { font-size: .82rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); margin: 22px 0 10px; }
 .tk-sec:first-child, .tk-clear + .tk-sec { margin-top: 0; }
 .tk-sec .muted { text-transform: none; letter-spacing: 0; font-weight: 500; margin-left: 6px; }
-.tk-new { padding: 14px 16px; }
 .toast.has-undo.show { pointer-events: auto; }
 .toast button { margin-left: 14px; padding: 0; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 
