@@ -1558,3 +1558,11 @@ span.ph-new { display: flex; gap: 8px; }
   .lv-plays { max-height: none; }
   .lv-plays li { grid-template-columns: 58px 20px minmax(0, 1fr) auto; padding: 9px 12px; gap: 8px; }
 }
+
+/* Fighters: how each fight ended, and the tale of the tape */
+.an-resn > span { display: grid; min-width: 0; }
+.an-how { display: block; font-size: .74rem; color: var(--text-muted); font-weight: 400; }
+.res-D { color: var(--text-muted); }
+.an-facts { margin: 4px 0 14px; }
+.an-facts .card { display: grid; gap: 4px; padding: 12px 16px; }
+.an-facts span { font-size: .84rem; color: var(--text-muted); }

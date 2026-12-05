@@ -251,9 +251,9 @@ window.PASearch = function (S) {
   const note = (c) => (c.missed ? `<p class="muted small">${c.missed} of ${c.total} seasons didn't load, so this is partial. Reload to try again.</p>` : "");
   // rows of numbers side by side, with a bar for each and the higher one marked
   function duel(cols, rows) {
-    return `<div class="duel card"><div class="duel-row duel-head"><span></span>${cols.map((c) => `<b>${esc(c)}</b>`).join("")}</div>${rows.map(({ label, v, low }) => {
+    return `<div class="duel card"><div class="duel-row duel-head"><span></span>${cols.map((c) => `<b>${esc(c)}</b>`).join("")}</div>${rows.map(({ label, v, low, none }) => {
       const max = Math.max(...v.map((x) => Math.abs(x)), 0.0001);
-      const best = v.length > 1 && new Set(v.map(f1)).size > 1 ? (low ? Math.min(...v) : Math.max(...v)) : null;
+      const best = !none && v.length > 1 && new Set(v.map(f1)).size > 1 ? (low ? Math.min(...v) : Math.max(...v)) : null;   // none: neither side is "better"
       return `<div class="duel-row"><span>${esc(cap(label))}</span>${v.map((x) => `<span class="duel-v ${x === best ? "best" : ""}"><b class="mono">${f1(x)}</b><i style="width:${(Math.abs(x) / max) * 100}%"></i></span>`).join("")}</div>`;
     }).join("")}</div>`;
   }
@@ -454,14 +454,47 @@ window.PASearch = function (S) {
   }
 
   // ---- UFC, tennis, golf, racing
-  const soloRows = (e) => { const all = S.results(sportOf(e), e.path); return all ? all.find((x) => x.id === e.id) || { rows: [] } : null; };
+  // a fighter's whole career in one request (ESPN's athlete page): every fight with its method, round and time.
+  // undefined while it loads, null if it can't be had (then the league's recent results stand in)
+  const FIGHT_URL = (e) => `https://site.web.api.espn.com/apis/common/v3/sports/${e.path}/athletes/${e.id}`;
+  const howOf = (n) => (/sub/.test(n) ? "Sub" : /ko|tko/.test(n) ? "KO" : /decision/.test(n) ? "Dec" : "Other");
+  function fightRows(e) {
+    const c = loadQ(FIGHT_URL(e));
+    if (!c.data) return c.err ? null : undefined;
+    const d = c.data, a = d.athlete || {}, st = (k) => (a.statsSummary?.statistics || []).find((x) => x.name === k)?.displayValue;
+    const rows = (d.events || []).map((k) => d.eventsMap?.[k]).filter((x) => x && x.status?.result?.name && /^[WLD]$/.test(x.gameResult || "") && new Date(x.gameDate) < Date.now())
+      .map((x) => ({ date: x.gameDate, v: x.gameResult === "W" ? 1 : x.gameResult === "L" ? 0 : null, label: x.opponent?.displayName || "", oid: String(x.opponent?.id || ""), oflag: "",
+        how: howOf(x.status.result.name), method: x.status.result.shortDisplayName || x.status.result.displayName || "", round: x.status.period, time: x.status.displayClock || "", title: !!x.titleFight, event: x.name || "" }))
+      .sort((x, y) => new Date(y.date) - new Date(x.date));
+    if (rows.length) rows[0].record = st("wins-losses-draws");
+    return { rows, full: true, name: a.displayName || "", flag: a.flag?.href || "", info: { record: st("wins-losses-draws"), ko: st("tkos-tkoLosses"), sub: st("submissions-submissionLosses"), style: (a.displayFightingStyle || "").replace(/,/g, ", "), reach: a.displayReach || "", height: a.displayHeight || "", age: a.age, stance: a.stance?.text || "", nick: a.nickname || "" } };
+  }
+  const soloRows = (e) => {
+    if (sportOf(e).kind === "fight") { const h = fightRows(e); if (h === undefined) return null; if (h && h.rows.length) return h; }
+    const all = S.results(sportOf(e), e.path); return all ? all.find((x) => x.id === e.id) || { rows: [] } : null;
+  };
+  const wlOf = (rows) => [rows.filter((r) => r.v === 1).length, rows.filter((r) => r.v === 0).length];
+  const recOf = (rows) => { const [w, l] = wlOf(rows), d = rows.filter((r) => r.v == null).length; return `${w}–${l}${d ? `–${d}` : ""}`; };
+  // how a fighter wins and loses: the numbers that matter for method and distance bets
+  function fightNums(rows) {
+    const w = rows.filter((r) => r.v === 1), l = rows.filter((r) => r.v === 0), c = (list, h) => list.filter((r) => r.how === h).length;
+    return { ko: c(w, "KO"), sub: c(w, "Sub"), dec: c(w, "Dec"), koL: c(l, "KO"), subL: c(l, "Sub"), decL: c(l, "Dec"), dist: rows.filter((r) => r.how === "Dec").length, n: rows.length, w: w.length, l: l.length,
+      finish: w.length ? (c(w, "KO") + c(w, "Sub")) / w.length : 0, r1: w.filter((r) => r.how !== "Dec" && r.round === 1).length };
+  }
   const isField = (e) => sportOf(e).kind === "field";
-  const soloList = (e, rows) => `<div class="card an-results">${rows.slice(0, 15).map((r) => `<div class="an-res"><span class="muted">${esc(day(r.date, true))}</span><span class="an-resn">${r.oid ? face(r.label, headshot(e.path, r.oid), r.oflag, "face-sm") : ""}${esc(r.label)}</span>${isField(e) ? `<b class="mono">${r.v}${["th", "st", "nd", "rd"][r.v % 100 > 10 && r.v % 100 < 14 ? 0 : r.v % 10] || "th"}</b>` : `<b class="res res-${r.v ? "W" : "L"}">${r.v ? "Won" : "Lost"}</b>`}</div>`).join("")}</div>`;
+  const soloList = (e, rows, n = 15) => `<div class="card an-results">${rows.slice(0, n).map((r) => `<div class="an-res"><span class="muted">${esc(day(r.date, true))}</span><span class="an-resn">${r.oid ? face(r.label, headshot(e.path, r.oid), r.oflag, "face-sm") : ""}<span>${esc(r.label)}${r.method ? `<small class="an-how">${esc(r.method)}${r.how !== "Dec" && r.round ? `, R${r.round} ${esc(r.time)}` : ""}${r.title ? " · Title fight" : ""}</small>` : ""}</span></span>${isField(e) ? `<b class="mono">${r.v}${["th", "st", "nd", "rd"][r.v % 100 > 10 && r.v % 100 < 14 ? 0 : r.v % 10] || "th"}</b>` : `<b class="res res-${r.v === 1 ? "W" : r.v === 0 ? "L" : "D"}">${r.v === 1 ? "Won" : r.v === 0 ? "Lost" : "Draw"}</b>`}</div>`).join("")}</div>`;
   function soloHTML(e) {
     const me = soloRows(e), top = hero(e);
     if (!me) return top + wait("Reading recent results", 0, 0);
     if (!me.rows.length) return top + say(`No recent results for ${esc(e.name)}.`);
-    const R = me.rows, v = R.map((r) => r.v), l5 = v.slice(0, 5), l10 = v.slice(0, 10), rec = (x) => `${x.filter(Boolean).length}–${x.filter((y) => !y).length}`;
+    const R = me.rows, v = R.map((r) => r.v), l5 = v.slice(0, 5), l10 = v.slice(0, 10), rec = (x) => `${x.filter((y) => y === 1).length}–${x.filter((y) => y === 0).length}`;
+    if (me.full) {   // UFC: the career, how they win, how they lose
+      const t = R.slice(0, 10), N = fightNums(t), I = me.info, pc = (x) => Math.round(x * 100) + "%";
+      const facts = [I.nick && `"${I.nick}"`, I.style, I.height, I.reach && `${I.reach} reach`, I.age && `${I.age} years old`].filter(Boolean).join(" · ");
+      return top + say(`${esc(e.name)} is <b>${recOf(R.slice(0, 5))}</b> in the last ${Math.min(5, R.length)} fights and <b>${recOf(t)}</b> in the last ${t.length}.`, `${I.record ? `Career record ${esc(I.record)}. ` : ""}${esc(facts)}`)
+        + numBoxes([[recOf(t), `last ${t.length} fights`], [`${N.ko}–${N.sub}–${N.dec}`, "wins by KO, sub, decision"], [N.w ? pc(N.finish) : "–", "of wins are finishes"], [`${N.dist}/${t.length}`, "went the distance"], [`${N.koL + N.subL}`, `times finished, last ${t.length}`]])
+        + `<h2 class="an-h">Every fight <span class="muted small">${R.length} on record</span></h2>` + soloList(e, R, 40);
+    }
     return top + (isField(e)
       ? say(`${esc(e.name)} has an average finish of <b>${f1(mean(l5))}</b> over the last ${l5.length} events.`) + numBoxes([[f1(mean(l10)), `average finish, last ${l10.length}`], [String(v.filter((x) => x === 1).length), "wins"], [String(v.filter((x) => x <= 10).length), `top 10s in ${v.length} events`]])
       : say(`${esc(e.name)} is <b>${rec(l5)}</b> in the last ${l5.length} ${sportOf(e).kind === "fight" ? "fights" : "matches"}.`, R[0].record ? `Career record ${esc(R[0].record)}.` : "") + numBoxes([[rec(l10), `last ${l10.length}`], [rec(v), `since ${day(R[R.length - 1].date, true)}`]]))
@@ -472,11 +505,18 @@ window.PASearch = function (S) {
     if (!ra || !rb) return top + wait("Reading recent results", 0, 0);
     if (!ra.rows.length || !rb.rows.length) { const [w, r, x] = ra.rows.length ? [a, ra, b] : [b, rb, a]; return top + say(`No recent results for ${esc(x.name)}.`) + (r.rows.length ? `<h2 class="an-h">${esc(w.name)}</h2>${soloList(w, r.rows)}` : ""); }
     const met = ra.rows.filter((r) => r.oid === b.id), f = isField(a), n = 10;
-    const A = ra.rows.slice(0, n).map((r) => r.v), B = rb.rows.slice(0, n).map((r) => r.v), wins = (x) => x.filter(Boolean).length;
-    const big = f ? `${esc(a.name)} averages a finish of <b>${f1(mean(A))}</b> to ${esc(poss(b.name))} <b>${f1(mean(B))}</b> over recent events.` : met.length ? `${esc(a.name)} is <b>${met.filter((r) => r.v).length}–${met.filter((r) => !r.v).length}</b> against ${esc(b.name)} recently.` : `${esc(a.name)} is <b>${wins(A)}–${A.length - wins(A)}</b> lately. ${esc(b.name)} is <b>${wins(B)}–${B.length - wins(B)}</b>.`;
-    return top + say(big, f || met.length ? "" : "They haven't met in the results on file.")
-      + duel([a.short, b.short], f ? [{ label: `Average finish, last ${n}`, low: true, v: [mean(A), mean(B)] }, { label: "Best finish", low: true, v: [Math.min(...A), Math.min(...B)] }, { label: "Top 10s", v: [A.filter((x) => x <= 10).length, B.filter((x) => x <= 10).length] }] : [{ label: `Wins, last ${n}`, v: [wins(A), wins(B)] }, { label: "Win rate %", v: [(wins(A) / A.length) * 100, (wins(B) / B.length) * 100] }])
-      + `<div class="an-two"><div><h2 class="an-h">${esc(a.name)}</h2>${soloList(a, ra.rows.slice(0, 8))}</div><div><h2 class="an-h">${esc(b.name)}</h2>${soloList(b, rb.rows.slice(0, 8))}</div></div>`;
+    const A = ra.rows.slice(0, n).map((r) => r.v), B = rb.rows.slice(0, n).map((r) => r.v), wins = (x) => x.filter((y) => y === 1).length, losses = (x) => x.filter((y) => y === 0).length;
+    const rate = (x) => (wins(x) + losses(x) ? (wins(x) / (wins(x) + losses(x))) * 100 : 0);
+    const big = f ? `${esc(a.name)} averages a finish of <b>${f1(mean(A))}</b> to ${esc(poss(b.name))} <b>${f1(mean(B))}</b> over recent events.` : met.length ? `${esc(a.name)} is <b>${recOf(met)}</b> against ${esc(b.name)}.` : `${esc(a.name)} is <b>${recOf(ra.rows.slice(0, n))}</b> in the last ${A.length}. ${esc(b.name)} is <b>${recOf(rb.rows.slice(0, n))}</b> in the last ${B.length}.`;
+    const full = ra.full && rb.full, na = full && fightNums(ra.rows.slice(0, n)), nb = full && fightNums(rb.rows.slice(0, n));
+    const rows = f ? [{ label: `Average finish, last ${n}`, low: true, v: [mean(A), mean(B)] }, { label: "Best finish", low: true, v: [Math.min(...A), Math.min(...B)] }, { label: "Top 10s", v: [A.filter((x) => x <= 10).length, B.filter((x) => x <= 10).length] }]
+      : [{ label: `Wins, last ${n}`, v: [wins(A), wins(B)] }, { label: "Win rate %", v: [rate(A), rate(B)] },
+        ...(full ? [{ label: "Wins by KO/TKO", v: [na.ko, nb.ko] }, { label: "Wins by submission", v: [na.sub, nb.sub] }, { label: "Wins by decision", v: [na.dec, nb.dec] },
+          { label: "Finish rate of wins %", v: [na.finish * 100, nb.finish * 100] }, { label: "Went the distance", v: [na.dist, nb.dist], none: true }, { label: "Times finished", low: true, v: [na.koL + na.subL, nb.koL + nb.subL] }] : [])];
+    const info = full ? `<div class="an-two an-facts">${[[a, ra], [b, rb]].map(([e, r]) => `<div class="card"><b>${esc(e.name)}</b><span>${esc([r.info.record && `${r.info.record} career`, r.info.style, r.info.height, r.info.reach && `${r.info.reach} reach`, r.info.age && `age ${r.info.age}`, r.info.stance].filter(Boolean).join(" · "))}</span></div>`).join("")}</div>` : "";
+    return top + say(big, f || met.length ? "" : full ? "They haven't fought each other." : "They haven't met in the results on file.")
+      + info + duel([a.short, b.short], rows)
+      + `<div class="an-two"><div><h2 class="an-h">${esc(a.name)}</h2>${soloList(a, ra.rows, full ? 10 : 8)}</div><div><h2 class="an-h">${esc(b.name)}</h2>${soloList(b, rb.rows, full ? 10 : 8)}</div></div>`;
   }
 
   // ------------------------------------------------------------ example questions (the home page shows these)
