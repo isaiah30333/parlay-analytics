@@ -163,9 +163,11 @@
     Object.defineProperty(s, "stake", { get: () => cur().stake, set: (v) => { cur().stake = v; }, enumerable: false });
     return s;
   }
+  // "Parlay N": the lowest number no open parlay is using, so numbers don't keep climbing
   function newSlip() {
-    const used = state.slips.map((x) => Number((x.name.match(/^Parlay (\d+)$/) || [])[1]) || 0);
-    const sl = { id: uid(), name: `Parlay ${Math.max(0, ...used) + 1}`, legs: [], stake: state.slip?.stake || 10 };
+    const used = new Set(state.slips.filter((x) => !x.done).map((x) => Number((x.name.match(/^Parlay (\d+)$/) || [])[1]) || 0));
+    let n = 1; while (used.has(n)) n++;
+    const sl = { id: uid(), name: `Parlay ${n}`, legs: [], stake: state.slip?.stake || 10 };
     state.slips.push(sl);
     state.active = sl.id;
     save();
@@ -180,10 +182,27 @@
     else out.pick = l.teamName;
     return out;
   }
-  // there is always one open parlay to add to
+  // You work on one parlay at a time: every pick goes to it. Others are bookmarked (open, not
+  // placed) or placed (being tracked). Once the working one is placed, a fresh one takes its place.
+  const building = (sl) => !!sl && !sl.done && !sl.placed;
   function ensureOpen() {
-    if (!state.slips.some((x) => !x.done)) newSlip();
-    if (!state.slips.some((x) => x.id === state.active && !x.done)) state.active = state.slips.find((x) => !x.done).id;
+    if (building(state.slips.find((x) => x.id === state.active))) return;
+    const empty = state.slips.find((x) => building(x) && !x.legs.length);
+    if (empty) state.active = empty.id; else newSlip();
+  }
+  // switch the working parlay; the one you leave stays bookmarked (or goes away if it was empty)
+  function workOn(id) {
+    const cur = state.slips.find((x) => x.id === state.active);
+    if (cur && cur.id !== id && building(cur) && !cur.legs.length) state.slips = state.slips.filter((x) => x !== cur);
+    state.active = id;
+  }
+  // a parlay from somewhere else (tailed on Social, copied from a slip): bookmarked, unless you have nothing on the go
+  function addOther(sl) {
+    const x = { id: uid(), ...sl }, cur = state.slips.find((y) => y.id === state.active);
+    state.slips.push(x);
+    if (!cur || !building(cur) || !cur.legs.length) { workOn(x.id); if (!building(x)) ensureOpen(); }
+    save(); renderAll(); refresh();
+    return state.active === x.id;
   }
   function save() {
     store.set(STORE, JSON.stringify(state));
@@ -1292,25 +1311,45 @@
   // ============================================================ RENDER: parlay bar
   function combined(legs) {
     const counted = legs.filter((l) => !["void", "push"].includes(resOf(l).cls));
-    if (!counted.length || counted.some((l) => l.odds == null)) return null;
+    if (!counted.length || counted.some((l) => l.odds == null || !(Math.abs(l.odds) >= 100))) return null;   // American odds are never between -100 and +100
     const dec = counted.reduce((p, l) => p * toDec(l.odds), 1);
     return { dec, am: toAm(dec) };
   }
 
-  // after a bet is added: which parlay it went to, with a way to move it, undo it or open the parlay. Then it goes away.
+  // ------------------------------------------------------------ the picks tray
+  // While you build, a bar at the bottom shows the parlay you're on: how many picks and the price.
+  // Tap it to see every pick (and take one off), bookmark the parlay, or open it.
   let addedLeg = null, addedT;
-  function showAdded(leg) {
-    addedLeg = leg;
-    const bar = $("#slipBar"), n = state.legs.length, c = combined(state.legs);
-    bar.innerHTML = `
-      <span class="sb-text"><b>${esc(slipTitle(leg))}</b><span>Added to <select id="slipSel" aria-label="Parlay">${state.slips.filter((x) => !x.done).map((sl) => `<option value="${esc(sl.id)}" ${sl.id === state.active ? "selected" : ""}>${esc(sl.name)}</option>`).join("")}<option value="+">+ New parlay</option></select> ${n} ${n === 1 ? "leg" : "legs"}${c ? ` <span class="mono">${fmtOdds(c.am)}</span>` : ""}</span></span>
-      <button type="button" class="link-btn" data-undo-add>Undo</button>
-      <button type="button" class="btn btn-sm" data-view="track">View</button>`;
-    bar.hidden = false;
-    armAdded();
+  function showAdded(leg) { addedLeg = leg; clearTimeout(addedT); renderTray(); addedT = setTimeout(() => { addedLeg = null; renderTray(); }, 5000); }
+  const hideAdded = () => { clearTimeout(addedT); addedLeg = null; renderTray(); };
+  function bookmark() {
+    const sl = state.slip;
+    if (!sl.legs.length) return toast("Add a pick first, then bookmark it.");
+    newSlip(); ui.tray = false; renderAll();
+    toast(`${sl.name} bookmarked. You're on a new parlay.`, () => { workOn(sl.id); save(); renderAll(); });
   }
-  const hideAdded = () => { clearTimeout(addedT); addedLeg = null; $("#slipBar").hidden = true; };
-  function armAdded() { clearTimeout(addedT); addedT = setTimeout(() => { const b = $("#slipBar"); if (b.matches(":hover") || b.contains(document.activeElement)) return armAdded(); hideAdded(); }, 5000); }
+  // the open tray closes on Escape or a tap anywhere else
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.tray) { ui.tray = false; renderTray(); } });
+  document.addEventListener("click", (e) => { if (ui.tray && !e.target.closest("#slipBar") && e.target.isConnected) { ui.tray = false; renderTray(); } });
+  function renderTray() {
+    const bar = $("#slipBar");
+    if (!bar) return;
+    const legs = state.legs, n = legs.length;
+    if (!n || /^(track|money|social|feedback)$/.test(view)) { bar.hidden = true; ui.tray = false; return; }
+    const c = combined(legs), sl = state.slip;
+    bar.hidden = false;
+    bar.classList.toggle("is-open", !!ui.tray);
+    bar.innerHTML = `${ui.tray ? `<div class="pt-panel" id="trayPanel">
+        <ol class="pt-legs">${legs.map((l) => `<li><span class="pt-leg"><b>${esc(slipTitle(l))}</b><span class="muted small">${esc(l.sportLabel || "")}${l.matchup ? " · " + esc(l.matchup) : ""}</span></span>
+          <span class="mono small">${l.odds != null ? fmtOdds(l.odds) : "—"}</span><button type="button" class="x" data-remove="${esc(l.id)}" aria-label="Take ${esc(slipTitle(l))} off">×</button></li>`).join("")}</ol>
+        <div class="pt-act">${c ? `<span class="muted small">${money(sl.stake)} pays ${money(sl.stake * c.dec)}</span>` : ""}<span class="tk-spacer"></span>
+          <button type="button" class="btn btn-ghost btn-sm" data-bookmark>Bookmark</button><button type="button" class="btn btn-sm" data-view="track">Open parlay</button></div></div>` : ""}
+      <div class="pt-bar">
+        <button type="button" class="pt-sum" data-tray aria-expanded="${!!ui.tray}" aria-controls="trayPanel">
+          <span class="pt-n">${n}</span><span class="pt-txt"><b>${esc(sl.name)}</b><span>${addedLeg ? `Added ${esc(slipTitle(addedLeg))}` : `${n} ${n === 1 ? "pick" : "picks"}${ui.tray ? "" : " · tap to see them"}`}</span></span>
+          <b class="mono">${c ? fmtOdds(c.am) : ""}</b><span class="pt-chev" aria-hidden="true">${ui.tray ? "▾" : "▴"}</span></button>
+        ${addedLeg ? `<button type="button" class="link-btn" data-undo-add>Undo</button>` : ""}</div>`;
+  }
 
   // ========================================================== RENDER: my parlays
   // Every parlay is its own ticket: legs grouped as rows (status, live line, odds),
@@ -1465,7 +1504,8 @@
           <button type="button" class="link-btn danger-link" data-tk-del="${id}">Delete</button><span class="tk-spacer"></span>
           ${sl.legs.length ? `${postBtn(sl)}<button type="button" class="link-btn" data-tk-share="${id}">Share</button>` : ""}` : `
         ${sl.legs.length ? `<button type="button" class="btn btn-sm" data-tk-place="${id}">${sl.placed ? "Bet details" : "Place it"}</button>` : ""}
-        <button type="button" class="btn ${sl.legs.length ? "btn-ghost" : ""} btn-sm" data-tk-add="${id}">+ Add legs</button>
+        ${sl.placed ? "" : sl.id === state.active ? `<button type="button" class="btn ${sl.legs.length ? "btn-ghost" : ""} btn-sm" data-tk-add="${id}">+ Add legs</button>${sl.legs.length ? `<button type="button" class="btn btn-ghost btn-sm" data-bookmark>Bookmark</button>` : ""}`
+          : `<button type="button" class="btn btn-ghost btn-sm" data-tk-work="${id}">Work on this</button>`}
         <button type="button" class="btn btn-ghost btn-sm" data-tk-edit="${id}" aria-pressed="${editing}">${editing ? "Done" : "Edit"}</button>
         ${editing ? `<label class="tk-stake"><span class="muted small">Stake</span><input class="input stake" data-tk-stake="${id}" value="${sl.stake}" inputmode="decimal"></label>
           <button type="button" class="link-btn" data-tk-rename="${id}">Rename</button>` : ""}
@@ -1490,8 +1530,13 @@
       if (!el.childElementCount) el.innerHTML = SPORTS.map((sp) => `<a class="sport-tile" href="#${sp.key}"><img src="${esc(sp.logo)}" alt=""><span>${esc(sp.label)}</span></a>`).join("");
     }
     if (hist) { $("#tickets").innerHTML = past.length ? historyHTML(past) + past.map(ticketHTML).join("") : `<p class="muted pad center">Nothing here yet. Use "Move to history" on a parlay when you're done with it.</p>`; return; }
-    const done = openAll.filter(isSettled);
-    $("#tickets").innerHTML = (done.length ? `<div class="tk-clear card"><span>${done.length === 1 ? `${esc(done[0].name)} is finished.` : `${done.length} parlays are finished.`}</span><button type="button" class="btn btn-sm" data-done-all>Move to history</button></div>` : "") + openAll.map(ticketHTML).join("");
+    const done = openAll.filter(isSettled), cur = state.slip;
+    const sec = (title, list, note = "") => list.length ? `<h2 class="tk-sec">${title}${note ? ` <span class="muted small">${note}</span>` : ""}</h2>${list.map(ticketHTML).join("")}` : "";
+    const curHTML = openAll.includes(cur) ? ticketHTML(cur) : `<div class="card tk-new"><b>${esc(cur.name)} is empty.</b> <span class="muted">Tap any line in a sport to add it.</span></div>`;
+    $("#tickets").innerHTML = (done.length ? `<div class="tk-clear card"><span>${done.length === 1 ? `${esc(done[0].name)} is finished.` : `${done.length} parlays are finished.`}</span><button type="button" class="btn btn-sm" data-done-all>Move to history</button></div>` : "")
+      + `<h2 class="tk-sec">Building now</h2>${curHTML}`
+      + sec("Placed", openAll.filter((sl) => sl.placed), "bets you placed, followed live")
+      + sec("Bookmarked", openAll.filter((sl) => sl !== cur && !sl.placed), "saved for later");
   }
   const isSettled = (sl) => sl.legs.length > 0 && (slipStatus(sl.legs).cls === "lost" || slipStatus(sl.legs).results.every((r) => SETTLED.test(r.cls)));
   // history at a glance: record, money in and out, and how often you beat the closing number
@@ -2984,11 +3029,13 @@
   function renderAll() {
     const track = view === "track";
     ["home", "ask", "game", "story", "athlete", "money", "feedback", "social", "track", "build", "hot", "props", "teams", "news"].forEach((v) => ($(`#${v}View`).hidden = view !== v));
-    const nOpen = state.slips.filter((sl) => !sl.done && sl.legs.length).length;
+    ensureOpen();
+    const nOpen = state.legs.length;   // picks in the parlay you're building
     const open = /^(home|ask|story|money|feedback|social)$/.test(view);   // pages that don't belong to one sport
     window.PATabs?.set(track ? "parlays" : /^(home|money|feedback|social)$/.test(view) ? view : open ? "" : board.sport, nOpen);
     document.body.classList.toggle("no-hsearch", view === "home" || view === "ask");
     renderHead();
+    renderTray();
     const sport = curSport();
     const lb = $("#leagueBar");
     lb.innerHTML = !track && !/^(money|feedback|social)$/.test(view) && !ext.has(view) && sport.leagues && !(view === "teams" && tm.mode !== "list") ? leagueNav(sport, board.league) : "";
@@ -3105,7 +3152,8 @@
       return toast(`${sl.name} is open again`);
     }
     if (t.hasAttribute("data-slip-add")) {
-      const sl = newSlip();
+      if (!state.legs.length) return toast(`You're already on a new parlay: ${state.slip.name}. Tap any line in a sport to add it.`);
+      const sl = newSlip();   // the one you were on stays, bookmarked
       if (ui.tab !== "open") { ui.tab = "open"; history.pushState(null, "", "#parlays"); }
       ui.fresh = sl.id;
       renderAll(); schedule();
@@ -3122,6 +3170,14 @@
     if (t.dataset.toggleLeg) { ui.open[t.dataset.toggleLeg] = !ui.open[t.dataset.toggleLeg]; return renderTrack(); }
     if (t.dataset.tkEdit) { ui.editing[t.dataset.tkEdit] = !ui.editing[t.dataset.tkEdit]; return renderTrack(); }
     if (t.dataset.swap) return swapLeg(t.dataset.swap);
+    if (t.hasAttribute("data-bookmark")) return bookmark();
+    if (t.hasAttribute("data-tray")) { ui.tray = !ui.tray; return renderTray(); }
+    if (t.dataset.tkWork) {
+      const was = state.active, sl = state.slips.find((x) => x.id === t.dataset.tkWork);
+      if (!sl) return;
+      workOn(sl.id); save(); renderAll(); scrollTo({ top: 0, behavior: "smooth" });
+      return toast(`Now working on ${sl.name}`);
+    }
     if (t.dataset.tkAdd) {
       state.active = t.dataset.tkAdd; save();
       const last = state.legs[state.legs.length - 1];   // back to the sport this parlay was on
@@ -3198,15 +3254,6 @@
 
   document.addEventListener("change", (e) => {
     const t = e.target;
-    if (t.id === "slipSel") {   // move the bet that was just added
-      const leg = addedLeg, from = leg && slipOfLeg(leg.id);
-      if (!from) return hideAdded();
-      from.legs = from.legs.filter((l) => l !== leg);
-      if (t.value === "+") newSlip(); else state.active = t.value;
-      state.legs.push(leg); save();
-      redrawPicks();
-      return showAdded(leg);
-    }
     if (t.id === "keyOnly") {
       news.keyOnly = t.checked;
       const sp = window.sportByKey(news.sport);
@@ -3322,7 +3369,6 @@
     if (!leg) return;
     const g = games[gameKey(leg)];
     if (g && g.state === "post") return toast("That game is over, so this leg can't be changed.");
-    state.active = sl.id; save();
     const sport = sportOf(leg);
     setLeague(sport.key, leagueIdx(sport, leg.path));
     board.auto = false;
@@ -3376,7 +3422,7 @@
   });
 
   const fb = window.PAFeedback({ $, esc, toast });
-  const addSlip = (sl) => { const x = { id: uid(), ...sl }; state.slips.push(x); state.active = x.id; save(); renderAll(); refresh(); };
+  const addSlip = (sl) => { if (!addOther(sl)) toast(`${sl.name} is bookmarked in My Parlays`); };
   const soc = window.PASocial({ $, esc, toast, nav, legPic, slipTitle, legMini, slipStatus, combined, fmtOdds, money, addSlip,
     game: (leg) => games[gameKey(leg)], view: () => view, changed: () => refresh(), slips: () => state.slips,
     gameHref: (sk, path, id) => ext.gameHref(sk, leagueIdx(window.sportByKey(sk), path), id),
@@ -3387,7 +3433,7 @@
 
   window.PASlipIn({
     $, esc, getJSON, urls, teamOf, awayHome, propOf, FAMILIES, fmtOdds, fmtWhen, parseOddsInput, ymdLocal, uid, toast, nav, slipTitle, legPic, ...ext._, form: cash.form, fld: cash.fld, bookSel: cash.bookSel,
-    addSlip: (sl) => { const x = { id: uid(), ...sl }; state.slips.push(x); state.active = x.id; save(); renderAll(); refresh(); },
+    addSlip: (sl) => { addOther(sl); },
   });
 
   // ================================================================= start

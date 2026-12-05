@@ -706,11 +706,30 @@ button.face-tile { cursor: pointer; }
 .team-search { width: min(100%, 320px); }
 @media (max-width: 480px) { .face-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-/* ---------- "added" note: shows for a few seconds after a bet is added ---------- */
-.slip-bar { position: fixed; z-index: 40; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 18px; border-radius: 16px; background: var(--surface); border: 1px solid var(--accent); box-shadow: var(--shadow-lg); }
-.sb-text { flex: 1; min-width: 0; font-size: .86rem; color: var(--text-muted); }
-.sb-text > b { display: block; color: var(--text); font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.slip-bar select { max-width: 130px; padding: 2px 4px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-subtle); color: var(--text); font: 600 .84rem var(--font-body); cursor: pointer; }
+/* ---------- picks tray: the parlay you're building, at the bottom while you pick (app.js renderTray) ---------- */
+.slip-bar { position: fixed; z-index: 40; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(560px, calc(100% - 20px)); display: flex; flex-direction: column;
+  border-radius: 16px; background: var(--surface); border: 1px solid var(--accent); box-shadow: var(--shadow-lg); overflow: hidden; }
+.slip-bar[hidden] { display: none; }
+body:has(.slip-bar:not([hidden])) .page { padding-bottom: 120px; }
+.pt-bar { display: flex; align-items: center; gap: 10px; padding-right: 14px; }
+.pt-sum { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 11px 6px 11px 14px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pt-n { flex: none; width: 30px; height: 30px; border-radius: 999px; display: grid; place-items: center; background: var(--accent); color: #04130d; font-weight: 800; font-size: .95rem; }
+.pt-txt { flex: 1; min-width: 0; display: grid; font-size: .84rem; color: var(--text-muted); }
+.pt-txt b, .pt-txt span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-txt b { color: var(--text); font-size: .95rem; }
+.pt-chev { color: var(--text-muted); font-size: .9rem; }
+.pt-panel { border-bottom: 1px solid var(--border); max-height: min(55vh, 440px); display: flex; flex-direction: column; }
+.pt-legs { list-style: none; margin: 0; padding: 6px 8px 6px 14px; overflow-y: auto; }
+.pt-legs li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.pt-legs li:last-child { border-bottom: 0; }
+.pt-leg { flex: 1; min-width: 0; display: grid; }
+.pt-leg b, .pt-leg span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-legs .x { flex: none; }
+.pt-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; background: var(--bg-subtle); }
+.tk-sec { font-size: .82rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); margin: 22px 0 10px; }
+.tk-sec:first-child, .tk-clear + .tk-sec { margin-top: 0; }
+.tk-sec .muted { text-transform: none; letter-spacing: 0; font-weight: 500; margin-left: 6px; }
+.tk-new { padding: 14px 16px; }
 .toast.has-undo.show { pointer-events: auto; }
 .toast button { margin-left: 14px; padding: 0; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 
