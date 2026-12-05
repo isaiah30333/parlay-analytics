@@ -137,6 +137,7 @@
       stake: Number(sl.stake) > 0 ? Number(sl.stake) : 10,
       ...(sl.placed?.book && /^\d{4}-\d\d-\d\d$/.test(sl.placed.at) ? { placed: { book: String(sl.placed.book).slice(0, 40), at: sl.placed.at, odds: Math.abs(sl.placed.odds) >= 100 ? Number(sl.placed.odds) : null, free: !!sl.placed.free } } : {}),   // really bet, not practice
       ...(sl.done ? { done: String(sl.done) } : {}),   // moved to history on this date
+      ...(sl.posted ? { posted: String(sl.posted).slice(0, 20) } : {}),   // its post on Social
     });
     const slips = (Array.isArray(s.slips) ? s.slips : [{ name: "Parlay 1", legs: s.legs || [], stake: s.stake }]).map(clean);
     if (!slips.some((x) => !x.done)) slips.push(clean({}, slips.length));
@@ -577,7 +578,9 @@
   }
 
   // every leg in every slip (My Parlays shows them all at once)
-  const allLegs = () => state.slips.flatMap((sl) => (sl.done ? sl.legs.filter((l) => !l.final) : sl.legs));
+  // plus the legs of Social posts on screen, so they're graded live too
+  let socialLegs = () => [];
+  const allLegs = () => [...state.slips.flatMap((sl) => (sl.done ? sl.legs.filter((l) => !l.final) : sl.legs)), ...socialLegs()];
   const SETTLED = /^(won|lost|push|void)$/;
   // a leg in history keeps its result, so old games never need loading again
   const resOf = (leg) => leg.final || grade(leg, games[gameKey(leg)]);
@@ -1458,20 +1461,22 @@
       <footer class="tk-foot">
         ${sl.done ? `${sl.legs.length ? `<button type="button" class="btn btn-ghost btn-sm" data-tk-place="${id}">${sl.placed ? "Bet details" : "I placed this"}</button>` : ""}<button type="button" class="btn btn-ghost btn-sm" data-tk-restore="${id}">Move back to open</button>
           <button type="button" class="link-btn danger-link" data-tk-del="${id}">Delete</button><span class="tk-spacer"></span>
-          ${sl.legs.length ? `<button type="button" class="link-btn" data-tk-share="${id}">Share</button>` : ""}` : `
+          ${sl.legs.length ? `${postBtn(sl)}<button type="button" class="link-btn" data-tk-share="${id}">Share</button>` : ""}` : `
         ${sl.legs.length ? `<button type="button" class="btn btn-sm" data-tk-place="${id}">${sl.placed ? "Bet details" : "Place it"}</button>` : ""}
         <button type="button" class="btn ${sl.legs.length ? "btn-ghost" : ""} btn-sm" data-tk-add="${id}">+ Add legs</button>
         <button type="button" class="btn btn-ghost btn-sm" data-tk-edit="${id}" aria-pressed="${editing}">${editing ? "Done" : "Edit"}</button>
         ${editing ? `<label class="tk-stake"><span class="muted small">Stake</span><input class="input stake" data-tk-stake="${id}" value="${sl.stake}" inputmode="decimal"></label>
           <button type="button" class="link-btn" data-tk-rename="${id}">Rename</button>` : ""}
         <span class="tk-spacer"></span>
-        ${sl.legs.length ? `<button type="button" class="link-btn" data-tk-share="${id}">Share</button>
+        ${sl.legs.length ? `${postBtn(sl)}<button type="button" class="link-btn" data-tk-share="${id}">Share</button>
         <button type="button" class="link-btn" data-tk-done="${id}">Move to history</button>` : ""}
         <button type="button" class="link-btn danger-link" data-tk-del="${id}">Delete</button>`}
       </footer>
     </article>`;
   }
 
+  // Post to Social, or a link to it once posted
+  const postBtn = (sl) => (!soc.on ? "" : sl.posted ? `<a class="link-btn" href="#social">Posted ✓</a>` : `<button type="button" class="link-btn" data-tk-post="${esc(sl.id)}">Post</button>`);
   function renderTrack() {
     const openAll = state.slips.filter((sl) => !sl.done && (sl.legs.length || ui.editing[sl.id] || ui.fresh === sl.id));
     const past = state.slips.filter((sl) => sl.done).sort((a, b) => b.done.localeCompare(a.done));
@@ -1735,6 +1740,7 @@
     const h = location.hash;
     if (cash.route(h)) { setLeague(board.sport, board.league); view = "money"; return; }
     if (h === "#feedback" && fb.on) { setLeague(board.sport, board.league); view = "feedback"; return; }
+    if (soc.on && soc.route(h)) { setLeague(board.sport, board.league); view = "social"; return; }
     const other = ext.route(h);   // home, questions, games, stories, athletes (search.js)
     if (other) { if (other !== "game" && other !== "athlete") setLeague(board.sport, board.league); view = other; return; }
     let m = h.match(/^#(teams|team|player)\/([^/]+)(?:\/(\d+))?(?:\/([^/]+))?/);
@@ -1774,6 +1780,7 @@
     ext.render(view);
     cash.render();
     if (view === "feedback") fb.render();
+    if (view === "social") soc.render();
   }
   function nav(hash) {
     if (location.hash !== hash) history.pushState(null, "", hash);
@@ -2974,18 +2981,19 @@
   // ============================================================ RENDER: all
   function renderAll() {
     const track = view === "track";
-    ["home", "ask", "game", "story", "athlete", "money", "feedback", "track", "build", "hot", "props", "teams", "news"].forEach((v) => ($(`#${v}View`).hidden = view !== v));
+    ["home", "ask", "game", "story", "athlete", "money", "feedback", "social", "track", "build", "hot", "props", "teams", "news"].forEach((v) => ($(`#${v}View`).hidden = view !== v));
     const nOpen = state.slips.filter((sl) => !sl.done && sl.legs.length).length;
-    const open = /^(home|ask|story|money|feedback)$/.test(view);   // pages that don't belong to one sport
-    window.PATabs?.set(track ? "parlays" : /^(home|money|feedback)$/.test(view) ? view : open ? "" : board.sport, nOpen);
+    const open = /^(home|ask|story|money|feedback|social)$/.test(view);   // pages that don't belong to one sport
+    window.PATabs?.set(track ? "parlays" : /^(home|money|feedback|social)$/.test(view) ? view : open ? "" : board.sport, nOpen);
     document.body.classList.toggle("no-hsearch", view === "home" || view === "ask");
     renderHead();
     const sport = curSport();
     const lb = $("#leagueBar");
-    lb.innerHTML = !track && view !== "money" && view !== "feedback" && !ext.has(view) && sport.leagues && !(view === "teams" && tm.mode !== "list") ? leagueNav(sport, board.league) : "";
+    lb.innerHTML = !track && !/^(money|feedback|social)$/.test(view) && !ext.has(view) && sport.leagues && !(view === "teams" && tm.mode !== "list") ? leagueNav(sport, board.league) : "";
     lb.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
     if (track) { hideAdded(); renderTrack(); }
     cash.render();
+    if (view === "social") soc.draw();
   }
   let headHTML = "";
   function renderHead() {
@@ -2995,6 +3003,7 @@
     const html = view === "home" ? `<div class="hm-hero"><h1 class="h-page">Ask about any player, team or game</h1>${window.PATabs.searchBox("", true)}<button type="button" class="hm-tour" data-tour-start>New here? Take the tour</button></div>`
       : view === "money" ? cash.head()
       : view === "feedback" ? fb.head()
+      : view === "social" ? soc.head()
       : view === "ask" ? `<div class="hm-hero">${window.PATabs.searchBox(ext.ask.q, true)}</div>`
       : view === "game" || (view === "athlete" && /^#bout/.test(location.hash)) ? `<div class="ph-row"><span class="ph-logo"><img src="${esc(sport.logo)}" alt=""></span><a class="btn btn-ghost btn-sm" href="${hashFor("build")}">‹ All ${esc(sport.label)} ${esc(subTabs(sport)[0][1].toLowerCase())}</a>
           <button type="button" class="icon-btn ph-refresh" id="refreshBtn" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6"/></svg></button></div>`
@@ -3012,7 +3021,7 @@
     headHTML = html;
     const el = $("#pageHead");
     el.innerHTML = html;
-    document.title = view === "home" ? "BettorsData" : `${view === "track" ? "My Parlays" : view === "money" ? "Money" : view === "feedback" ? "Feedback" : view === "ask" ? ext.ask.q || "Search" : view === "story" ? "Story" : sport.label} · BettorsData`;
+    document.title = view === "home" ? "BettorsData" : `${view === "track" ? "My Parlays" : view === "money" ? "Money" : view === "feedback" ? "Feedback" : view === "social" ? "Social" : view === "ask" ? ext.ask.q || "Search" : view === "story" ? "Story" : sport.label} · BettorsData`;
     const on = el.querySelector('.seg [aria-selected="true"]');
     if (on) on.parentNode.scrollLeft = on.offsetLeft - 40;
   }
@@ -3118,6 +3127,7 @@
       return setView("build");
     }
     if (t.dataset.tkShare) return share(state.slips.find((x) => x.id === t.dataset.tkShare));
+    if (t.dataset.tkPost) return soc.post(state.slips.find((x) => x.id === t.dataset.tkPost));
     if (t.dataset.tkRename) {
       const sl = state.slips.find((x) => x.id === t.dataset.tkRename);
       const n = sl && prompt("Name this parlay:", sl.name);
@@ -3364,6 +3374,14 @@
   });
 
   const fb = window.PAFeedback({ $, esc, toast });
+  const addSlip = (sl) => { const x = { id: uid(), ...sl }; state.slips.push(x); state.active = x.id; save(); renderAll(); refresh(); };
+  const soc = window.PASocial({ $, esc, toast, nav, legPic, slipTitle, legMini, slipStatus, combined, fmtOdds, money, addSlip,
+    game: (leg) => games[gameKey(leg)], view: () => view, changed: () => refresh(),
+    gameHref: (sk, path, id) => ext.gameHref(sk, leagueIdx(window.sportByKey(sk), path), id),
+    posted: (sl, id) => { sl.posted = id; save(); renderAll(); },
+    unposted: (id) => { state.slips.forEach((sl) => { if (sl.posted === id) delete sl.posted; }); save(); },
+  });
+  socialLegs = soc.legs;
 
   window.PASlipIn({
     $, esc, getJSON, urls, teamOf, awayHome, propOf, FAMILIES, fmtOdds, fmtWhen, parseOddsInput, ymdLocal, uid, toast, nav, slipTitle, legPic, ...ext._, form: cash.form, fld: cash.fld, bookSel: cash.bookSel,

@@ -29,6 +29,18 @@
    GET  /data                                    when each saved item last changed
    GET  /data?keys=a,b                           the saved items themselves
    PUT  /data  {key, value}                      save one item (value null removes it)
+   Social (reading is open to everyone; posting, liking, commenting and following need an account):
+   GET  /feed?mode=all|following&before=<ms>      newest public parlays, 20 at a time
+   GET  /profile?name=<username>                 a person's profile and public parlays
+   POST /posts  {name, legs, stake, odds, caption, showStake}   post a parlay to Social
+   POST /posts/delete  {id}                      take your post down
+   POST /like  {id, on}                          like or unlike a post
+   GET  /comments?post=<id>                      a post's comments
+   POST /comments  {post, body}                  comment on a post
+   POST /comments/delete  {id}                   delete your comment, or any comment on your post
+   POST /follow  {username, on}                  follow or unfollow someone
+   POST /report  {post | comment, reason}        flag something for review
+                                                 (SELECT * FROM reports ORDER BY at DESC)
    POST /feedback  {kind, message, email}        anyone can send; signed-in people are named
                                                  (read it in Cloudflare: D1 › bettorsdata › Console,
                                                   SELECT * FROM feedback ORDER BY at DESC)
@@ -99,6 +111,17 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL,
      email TEXT, user_id TEXT, username TEXT, device TEXT, ip_hash TEXT)`,
   `CREATE INDEX IF NOT EXISTS feedback_ip ON feedback(ip_hash, at)`,
+  `CREATE TABLE IF NOT EXISTS posts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, at INTEGER NOT NULL, name TEXT NOT NULL, legs TEXT NOT NULL,
+     stake REAL, odds INTEGER, show_stake INTEGER NOT NULL DEFAULT 0, caption TEXT)`,
+  `CREATE INDEX IF NOT EXISTS posts_at ON posts(at)`,
+  `CREATE INDEX IF NOT EXISTS posts_user ON posts(user_id, at)`,
+  `CREATE TABLE IF NOT EXISTS likes (post_id TEXT NOT NULL, user_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (post_id, user_id))`,
+  `CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, post_id TEXT NOT NULL, user_id TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS comments_post ON comments(post_id, at)`,
+  `CREATE INDEX IF NOT EXISTS comments_user ON comments(user_id, at)`,
+  `CREATE TABLE IF NOT EXISTS follows (follower_id TEXT NOT NULL, followee_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (follower_id, followee_id))`,
+  `CREATE INDEX IF NOT EXISTS follows_followee ON follows(followee_id)`,
+  `CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, user_id TEXT NOT NULL, post_id TEXT, comment_id TEXT, reason TEXT)`,
 ];
 const FEEDBACK_KINDS = new Set(["idea", "bug", "other"]);
 let schemaReady = null;
@@ -204,6 +227,8 @@ async function account(req, env, url, send) {
     return send({ ok: true });
   }
 
+  if (method === "GET" && (path === "/feed" || path === "/profile" || path === "/comments")) return social(req, env, url, send, me);
+
   if (path === "/auth/signout" && method === "POST") {
     if (me) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(me.token_hash).run();
     return send({ ok: true }, 200, { "Set-Cookie": setCookie("", 0) });
@@ -226,10 +251,20 @@ async function account(req, env, url, send) {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM user_data WHERE user_id = ?").bind(me.id),
       env.DB.prepare("UPDATE feedback SET user_id = NULL, username = NULL WHERE user_id = ?").bind(me.id),
+      env.DB.prepare("DELETE FROM likes WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)").bind(me.id, me.id),
+      env.DB.prepare("DELETE FROM comments WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)").bind(me.id, me.id),
+      env.DB.prepare("DELETE FROM posts WHERE user_id = ?").bind(me.id),
+      env.DB.prepare("DELETE FROM follows WHERE follower_id = ? OR followee_id = ?").bind(me.id, me.id),
+      env.DB.prepare("DELETE FROM reports WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM users WHERE id = ?").bind(me.id),
     ]);
     return send({ ok: true }, 200, { "Set-Cookie": setCookie("", 0) });
+  }
+
+  if (SOCIAL_WRITES.has(path) && method === "POST") {
+    if (!me.username || !me.adult_at) return send({ error: "Pick a username first." }, 403);
+    return social(req, env, url, send, me);
   }
 
   if (path === "/data" && method === "GET") {
@@ -256,12 +291,129 @@ async function account(req, env, url, send) {
   }
   return send({ error: "Not found" }, 404);
 }
+// ===================================================================== social
+const SOCIAL_WRITES = new Set(["/posts", "/posts/delete", "/like", "/comments", "/comments/delete", "/follow", "/report"]);
+const MAX_LEGS = 25, MAX_LEGS_TEXT = 60000;
+// only what a post needs to show and grade each leg; anything else a browser sends is dropped
+const LEG_FIELDS = ["id", "sport", "sportLabel", "path", "kind", "market", "eventId", "compId", "date", "matchup", "pick", "pickId", "playerId", "teamId", "teamName",
+  "stat", "statLabel", "line", "side", "odds", "logo", "headshot", "flag", "teams", "period", "pos", "tiebreak"];   // not "final": viewers grade every leg from ESPN themselves, so results can't be faked
+function cleanLegs(legs) {
+  if (!Array.isArray(legs) || !legs.length || legs.length > MAX_LEGS) return null;
+  const out = legs.map((l) => {
+    if (!l || typeof l !== "object" || !l.sport || !l.path || !l.eventId) return null;
+    const o = {};
+    for (const k of LEG_FIELDS) if (l[k] != null) o[k] = l[k];
+    return o;
+  });
+  if (out.some((x) => !x)) return null;
+  const text = JSON.stringify(out);
+  return text.length <= MAX_LEGS_TEXT ? text : null;
+}
+const POST_COLS = `p.id, p.at, p.name, p.legs, p.odds, p.caption, CASE WHEN p.show_stake = 1 THEN p.stake END AS stake, u.username,
+  (SELECT count(*) FROM likes l WHERE l.post_id = p.id) AS likes, (SELECT count(*) FROM comments c WHERE c.post_id = p.id) AS comments`;
+const postOut = (r) => ({ id: r.id, at: r.at, name: r.name, legs: JSON.parse(r.legs), odds: r.odds, stake: r.stake ?? null, caption: r.caption || "",
+  username: r.username, likes: r.likes, comments: r.comments, liked: !!r.liked, mine: !!r.mine });
+const uid12 = () => b64url(crypto.getRandomValues(new Uint8Array(9)));
+async function tooMany(env, sql, args, n) { return ((await env.DB.prepare(sql).bind(...args).first())?.n || 0) >= n; }
+
+async function social(req, env, url, send, me) {
+  const path = url.pathname, now = Date.now(), my = me?.id || "";
+  const b = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+  const mineCols = `, EXISTS(SELECT 1 FROM likes x WHERE x.post_id = p.id AND x.user_id = ?) AS liked, p.user_id = ? AS mine`;
+
+  if (path === "/feed") {
+    const before = Number(url.searchParams.get("before")) || now + 1, following = url.searchParams.get("mode") === "following";
+    if (following && !me) return send({ error: "Not signed in" }, 401);
+    const { results } = await env.DB.prepare(`SELECT ${POST_COLS}${mineCols} FROM posts p JOIN users u ON u.id = p.user_id
+      WHERE p.at < ? ${following ? "AND p.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?)" : ""} ORDER BY p.at DESC LIMIT 20`)
+      .bind(my, my, before, ...(following ? [my] : [])).all();
+    return send({ posts: results.map(postOut) });
+  }
+  if (path === "/profile") {
+    const u = await env.DB.prepare(`SELECT id, username, created_at,
+        (SELECT count(*) FROM follows WHERE followee_id = users.id) AS followers, (SELECT count(*) FROM follows WHERE follower_id = users.id) AS following,
+        EXISTS(SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = users.id) AS me_follows
+      FROM users WHERE username = ? AND adult_at IS NOT NULL`).bind(my, url.searchParams.get("name") || "").first();
+    if (!u) return send({ error: "No one has that username." }, 404);
+    const before = Number(url.searchParams.get("before")) || now + 1;
+    const { results } = await env.DB.prepare(`SELECT ${POST_COLS}${mineCols} FROM posts p JOIN users u ON u.id = p.user_id WHERE p.user_id = ? AND p.at < ? ORDER BY p.at DESC LIMIT 20`)
+      .bind(my, my, u.id, before).all();
+    return send({ user: { username: u.username, joined: u.created_at, followers: u.followers, following: u.following, iFollow: !!u.me_follows, isMe: u.id === my }, posts: results.map(postOut) });
+  }
+  if (path === "/comments" && req.method === "GET") {
+    const { results } = await env.DB.prepare(`SELECT c.id, c.at, c.body, u.username, c.user_id = ? AS mine, p.user_id = ? AS on_mine
+      FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id WHERE c.post_id = ? ORDER BY c.at LIMIT 200`).bind(my, my, url.searchParams.get("post") || "").all();
+    return send({ comments: results.map((c) => ({ id: c.id, at: c.at, body: c.body, username: c.username, canDelete: !!(c.mine || c.on_mine) })) });
+  }
+
+  if (path === "/posts") {
+    const legs = cleanLegs(b.legs);
+    if (!legs) return send({ error: `A post needs 1 to ${MAX_LEGS} legs.` }, 400);
+    const name = String(b.name || "Parlay").trim().slice(0, 40) || "Parlay", caption = String(b.caption || "").trim().slice(0, 500);
+    const stake = Number(b.stake) > 0 ? Math.min(Math.round(Number(b.stake) * 100) / 100, 1e6) : null;
+    const odds = Number.isInteger(b.odds) && Math.abs(b.odds) >= 100 && Math.abs(b.odds) < 1e7 ? b.odds : null;
+    if (await tooMany(env, "SELECT count(*) n FROM posts WHERE user_id = ? AND at > ?", [me.id, now - 864e5], 20)) return send({ error: "That's 20 posts today. Try again tomorrow." }, 429);
+    const id = uid12();
+    await env.DB.prepare("INSERT INTO posts (id, user_id, at, name, legs, stake, odds, show_stake, caption) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, me.id, now, name, legs, stake, odds, b.showStake ? 1 : 0, caption || null).run();
+    return send({ id });
+  }
+  if (path === "/posts/delete") {
+    const p = await env.DB.prepare("SELECT user_id FROM posts WHERE id = ?").bind(String(b.id || "")).first();
+    if (!p || p.user_id !== me.id) return send({ error: "That isn't your post." }, 403);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM likes WHERE post_id = ?").bind(b.id), env.DB.prepare("DELETE FROM comments WHERE post_id = ?").bind(b.id),
+      env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(b.id),
+    ]);
+    return send({ ok: true });
+  }
+  if (path === "/like") {
+    const id = String(b.id || "");
+    if (!(await env.DB.prepare("SELECT 1 FROM posts WHERE id = ?").bind(id).first())) return send({ error: "That post is gone." }, 404);
+    await env.DB.prepare(b.on ? "INSERT OR IGNORE INTO likes (post_id, user_id, at) VALUES (?, ?, ?)" : "DELETE FROM likes WHERE post_id = ? AND user_id = ? AND ? > 0").bind(id, me.id, now).run();
+    const n = await env.DB.prepare("SELECT count(*) n FROM likes WHERE post_id = ?").bind(id).first();
+    return send({ likes: n.n, liked: !!b.on });
+  }
+  if (path === "/comments") {
+    const id = String(b.post || ""), body = String(b.body || "").trim();
+    if (!body) return send({ error: "Write something first." }, 400);
+    if (body.length > 500) return send({ error: "Keep comments under 500 characters." }, 400);
+    if (!(await env.DB.prepare("SELECT 1 FROM posts WHERE id = ?").bind(id).first())) return send({ error: "That post is gone." }, 404);
+    if (await tooMany(env, "SELECT count(*) n FROM comments WHERE user_id = ? AND at > ?", [me.id, now - 36e5], 30)) return send({ error: "That's a lot of comments for one hour. Try again later." }, 429);
+    const cid = uid12();
+    await env.DB.prepare("INSERT INTO comments (id, post_id, user_id, at, body) VALUES (?, ?, ?, ?, ?)").bind(cid, id, me.id, now, body).run();
+    return send({ comment: { id: cid, at: now, body, username: me.username, canDelete: true } });
+  }
+  if (path === "/comments/delete") {
+    const c = await env.DB.prepare("SELECT c.user_id, p.user_id AS owner FROM comments c JOIN posts p ON p.id = c.post_id WHERE c.id = ?").bind(String(b.id || "")).first();
+    if (!c || (c.user_id !== me.id && c.owner !== me.id)) return send({ error: "You can't delete that comment." }, 403);
+    await env.DB.prepare("DELETE FROM comments WHERE id = ?").bind(b.id).run();
+    return send({ ok: true });
+  }
+  if (path === "/follow") {
+    const t = await env.DB.prepare("SELECT id FROM users WHERE username = ? AND adult_at IS NOT NULL").bind(String(b.username || "")).first();
+    if (!t) return send({ error: "No one has that username." }, 404);
+    if (t.id === me.id) return send({ error: "You can't follow yourself." }, 400);
+    await env.DB.prepare(b.on ? "INSERT OR IGNORE INTO follows (follower_id, followee_id, at) VALUES (?, ?, ?)" : "DELETE FROM follows WHERE follower_id = ? AND followee_id = ? AND ? > 0").bind(me.id, t.id, now).run();
+    const n = await env.DB.prepare("SELECT count(*) n FROM follows WHERE followee_id = ?").bind(t.id).first();
+    return send({ followers: n.n, iFollow: !!b.on });
+  }
+  if (path === "/report") {
+    const post = b.post ? String(b.post) : null, comment = b.comment ? String(b.comment) : null;
+    if (!post && !comment) return send({ error: "Nothing to report." }, 400);
+    if (await tooMany(env, "SELECT count(*) n FROM reports WHERE user_id = ? AND at > ?", [me.id, now - 864e5], 30)) return send({ error: "That's a lot of reports today." }, 429);
+    await env.DB.prepare("INSERT INTO reports (at, user_id, post_id, comment_id, reason) VALUES (?, ?, ?, ?, ?)").bind(now, me.id, post, comment, String(b.reason || "").slice(0, 300) || null).run();
+    return send({ ok: true });
+  }
+  return send({ error: "Not found" }, 404);
+}
+
 function usernameProblem(n) {
   if (!/^[A-Za-z0-9_]{3,20}$/.test(n)) return "Use 3 to 20 letters, numbers or underscores.";
   if (RESERVED.has(n.toLowerCase())) return "That name is reserved.";
   return "";
 }
-const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data", "/feedback"]);
+const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data", "/feedback", "/feed", "/profile", ...SOCIAL_WRITES]);
 
 export default {
   async fetch(req, env) {
