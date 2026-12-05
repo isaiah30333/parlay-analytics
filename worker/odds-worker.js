@@ -190,6 +190,7 @@ const cleanId = (v) => String(v || "").trim().replace(/^["']|["']$/g, "").trim()
 // sign-in works even if the GOOGLE_CLIENT_ID setting in Cloudflare is missing or pasted wrong.
 const SITE_CLIENT_ID = "473768009863-ov0n4cs3u4vmjvjkn3d84dtb08gdj33p.apps.googleusercontent.com";
 
+const isAdmin = (env, u) => !!u?.email && String(env.ADMIN_EMAILS || "").toLowerCase().split(/[\s,]+/).filter(Boolean).includes(u.email.toLowerCase());
 const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, picture: u.picture, email: u.email, ready: !!(u.username && u.adult_at) });
 const cookieOf = (req) => (req.headers.get("Cookie") || "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === COOKIE)?.[1] || "";
 const setCookie = (v, days) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${Math.round(days * 86400)}`;
@@ -222,7 +223,7 @@ async function account(req, env, url, send) {
       env.DB.prepare("INSERT INTO events (at, kind, user_id) VALUES (?, ?, ?)").bind(now, isNew ? "signup" : "signin", u.id),
       env.DB.prepare("INSERT OR IGNORE INTO active_days (day, user_id) VALUES (?, ?)").bind(dayOf(now), u.id),
     ]);
-    return send({ user: publicUser(u) }, 200, { "Set-Cookie": setCookie(tok, SESSION_DAYS) });
+    return send({ user: { ...publicUser(u), admin: isAdmin(env, u) } }, 200, { "Set-Cookie": setCookie(tok, SESSION_DAYS) });
   }
 
   if (path === "/username" && method === "GET") {
@@ -267,10 +268,9 @@ async function account(req, env, url, send) {
   }
   if (!me) return send({ error: "Not signed in" }, 401);
 
-  if (path === "/me" && method === "GET") return send({ user: publicUser(me) });
+  if (path === "/me" && method === "GET") return send({ user: { ...publicUser(me), admin: isAdmin(env, me) } });
   if (path === "/admin" && method === "GET") {
-    const admins = String(env.ADMIN_EMAILS || "").toLowerCase().split(/[\s,]+/).filter(Boolean);
-    if (!me.email || !admins.includes(me.email.toLowerCase())) return send({ error: "Not an admin account", admin: false }, 403);
+    if (!isAdmin(env, me)) return send({ error: "Not an admin account", admin: false }, 403);
     return send(await adminStats(env, now));
   }
   if (path === "/me" && method === "POST") {
@@ -282,7 +282,7 @@ async function account(req, env, url, send) {
     if (taken) return send({ error: "Someone already has that name." }, 409);
     try { await env.DB.prepare("UPDATE users SET username = ?, adult_at = COALESCE(adult_at, ?) WHERE id = ?").bind(name, now, me.id).run(); }
     catch (_) { return send({ error: "Someone already has that name." }, 409); }   // two people picked it at the same moment
-    return send({ user: publicUser({ ...me, username: name, adult_at: me.adult_at || now }) });
+    return send({ user: { ...publicUser({ ...me, username: name, adult_at: me.adult_at || now }), admin: isAdmin(env, me) } });
   }
   if (path === "/me/delete" && method === "POST") {
     await env.DB.batch([

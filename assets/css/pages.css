@@ -1173,8 +1173,8 @@ span.ph-new { display: flex; gap: 8px; }
 .acct-who > img, .acct-who > b { width: 40px; height: 40px; flex: none; border-radius: 999px; overflow: hidden; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
 .acct-who > span { display: grid; min-width: 0; } .acct-who > span > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acct-menu p { margin: 8px 0 6px; }
-.acct-menu button { text-align: left; padding: 8px 10px; margin: 0 -10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-size: .92rem; cursor: pointer; }
-.acct-menu button:hover { background: var(--bg-subtle); }
+.acct-menu button, .acct-menu a { display: block; text-decoration: none; text-align: left; padding: 8px 10px; margin: 0 -10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-size: .92rem; cursor: pointer; }
+.acct-menu button:hover, .acct-menu a:hover { background: var(--bg-subtle); }
 .acct-menu .acct-danger-link { color: var(--down); }
 .acct-dlg .acct-in { padding: 20px; display: grid; gap: 12px; }
 .acct-dlg header, .acct-dlg footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

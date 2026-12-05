@@ -271,7 +271,16 @@
     box.innerHTML = `<button type="button" class="acct-face" data-acct="menu" aria-haspopup="true" aria-expanded="false" aria-label="Account: ${esc(u.username)}">${face}</button>
       <div class="acct-menu card" hidden><div class="acct-who">${face}<span><b>${esc(u.username)}</b><span class="muted small">${esc(u.email || "")}</span></span></div>
       <p class="muted small" id="acctState">${STATE_TXT[state]}</p>
+      <a href="${HOME}#u/${esc(u.username)}" data-acct="go">My profile</a>${u.admin ? `<a href="admin.html" data-acct="go">Admin</a>` : ""}
       <button type="button" data-acct="profile">Change username</button><button type="button" data-acct="signout">Sign out</button><button type="button" class="acct-danger-link" data-acct="delete">Delete account</button></div>`;
+  }
+  // the profile lives on the main page; other pages link back to it
+  const HOME = /\/(dashboards|admin|privacy|terms)\.html$/i.test(location.pathname) ? "index.html" : "";
+  // once a page: is this account still here, renamed, or an admin?
+  function refreshUser() {
+    if (!user()) return;
+    api("/me").then(({ user: u }) => { if (!u || !meta.user) return; const was = JSON.stringify(meta.user); meta.user = { ...meta.user, ...u }; if (JSON.stringify(meta.user) !== was) { saveMeta(); drawButton(); } })
+      .catch((e) => { if (e.status === 401) lost(); });
   }
   function menu(show) {
     const m = $(".acct-menu"), b = $(".acct-face");
@@ -283,6 +292,7 @@
     if (!t) { if (!e.target.closest(".acct-menu")) menu(false); return; }
     const a = t.dataset.acct;
     if (a === "menu") return menu($(".acct-menu").hidden);
+    if (a === "go") return menu(false);   // a link: let it open
     menu(false);
     if (a === "signin") signIn();
     else if (a === "profile") profile(false);
@@ -308,7 +318,7 @@
     drawButton();
     if (sessionStorage.getItem("pa-account-note")) { sessionStorage.removeItem("pa-account-note"); toast("Loaded your latest saves from your account"); }
     if (meta.user && !meta.user.ready) { meta = { at: {}, dirty: {} }; saveMeta(); drawButton(); }   // left before picking a username
-    pull();
+    pull(); refreshUser();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
