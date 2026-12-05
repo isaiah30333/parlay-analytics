@@ -29,7 +29,7 @@ window.SITE = {
   heroImage: "assets/img/stadium-plain.jpg",
   heroCredit: null,   // the site's own artwork
 
-  fonts: { heading: "Inter Tight", body: "Inter", mono: "JetBrains Mono" },
+  fonts: { heading: "Instrument Sans", body: "Inter", mono: "JetBrains Mono" },
 
   tickerTape: [],
 

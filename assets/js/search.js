@@ -490,6 +490,7 @@ window.PASearch = function (S) {
     ["Who leads the NBA in points?", "League leaders", [["t", "https://a.espncdn.com/i/teamlogos/leagues/500/nba.png"]]],
   ];
   const exHTML = () => `<div class="ex-grid">${EX.map(([q, k, pics]) => `<a class="ex card" href="${askHref(q)}"><span class="ex-pics">${pics.map(([t, u]) => (t === "t" ? `<span class="face face-logo face-lg"><span class="face-img"><img src="${esc(u)}" alt=""></span></span>` : face("", u, "", "face-lg"))).join("")}</span><span class="ex-t"><em>${esc(k)}</em><b>${esc(q)}</b></span></a>`).join("")}</div>`;
+  const exChipsHTML = () => `<div class="ex-bar"><span class="ex-bar-k">Try asking</span><div class="ex-chips">${EX.map(([q, , pics]) => `<a class="ex-chip" href="${askHref(q)}"><span class="ex-chip-pics">${pics.slice(0, 2).map(([t, u]) => `<img src="${esc(u)}" alt=""${t === "t" ? ' class="ex-logo"' : ""}>`).join("")}</span><span>${esc(q)}</span></a>`).join("")}</div></div>`;
 
   // ------------------------------------------------------------ ask page
   const asks = {}, arts = {};
@@ -902,7 +903,7 @@ window.PASearch = function (S) {
       return (c.data?.articles || []).filter((a) => a.type !== "Media" && a.images?.[0]?.url).slice(0, 4).map((a) => ({ id: S.storyId(a), headline: a.headline, published: a.published, img: a.images[0].url, tag: sp.leagues ? sp.leagues[0].label : sp.label }));
     }).filter((a) => a.id && !seen.has(a.id) && seen.add(a.id)).sort((x, y) => new Date(y.published) - new Date(x.published)).slice(0, 9);
     const keep = [...el.querySelectorAll(".hm-row")].map((x) => x.scrollLeft);
-    el.innerHTML = `<h2 class="an-h">Ask it like this</h2>${exHTML()}
+    el.innerHTML = `${exChipsHTML()}
       ${games || loading ? `<h2 class="an-h">Today's games</h2>${games ? `<div class="hm-games">${games}</div>` : wait("Loading games", 0, 0)}` : ""}
       ${spotSec}
       ${news.length ? `<h2 class="an-h">Top stories</h2><div class="stories">${news.map(storyCard).join("")}</div>` : ""}`;

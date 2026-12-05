@@ -1,6 +1,7 @@
 /* =====================================================================
-   TAB BAR — one row of tabs under the header on every page:
-   Home, Parlays, Social, Money, Dashboards, one tab per sport (its logo), Feedback. Also the header search box.
+   TAB BAR — Two-tier navigation across every page:
+   Tier 1 (in header): Home, Parlays, Social, Money, Dashboards, Feedback + Search.
+   Tier 2 (#tabBar): Sports grouped by Pro, College, Global, Motor.
    app.js calls PATabs.set(key, count) to highlight the open tab.
    ===================================================================== */
 (function () {
@@ -13,43 +14,92 @@
   const PEOPLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14c2.4.2 4 1.7 4.5 4.5"/></svg>';
   const CHAT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4 3.5V17H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8 9.5h8M8 12.5h5"/></svg>';
   const HOUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>';
+
+  const GROUPS = [
+    ["Pro", ["nfl", "nba", "mlb", "nhl", "wnba"]],
+    ["College", ["ncaaf", "ncaab", "ncaaw"]],
+    ["Global", ["soccer", "ufc", "tennis", "golf"]],
+    ["Motor", ["f1", "nascar"]],
+  ];
+
   // the search box: in the header of every page, and large on the home page (search.js answers it)
   const ASK = "Ask a question, or find a player, team or game";
   const searchBox = (q, big) => `<form class="ask ${big ? "ask-big" : ""}" data-ask-form role="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
     <input type="search" name="q" value="${String(q || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}" placeholder="${big ? ASK : "Search"}" autocomplete="off" aria-label="${ASK}" enterkeyhint="search">${big ? '<button type="submit" class="btn btn-sm">Search</button>' : ""}<div class="ask-drop" hidden></div></form>`;
-  const tab = (key, href, label, inner, cls) =>
-    `<a class="tab ${cls || ""}" data-tab="${key}" href="${href}"><span class="tab-img">${inner}</span><span class="tab-label">${label}</span></a>`;
+
+  const wsTab = (key, href, label, icon, extra) =>
+    `<a class="ws-tab tab${extra ? " " + extra : ""}" data-tab="${key}" href="${href}">${icon}<span class="ws-label">${label}</span></a>`;
+
+  const sportTab = (s) =>
+    `<a class="tab" data-tab="${s.key}" href="${base}#${s.key}"><span class="tab-img"><img src="${s.logo}" alt=""></span><span class="tab-label">${s.label}</span></a>`;
+
+  function groupedSports() {
+    const all = window.SPORTS || [];
+    const byKey = new Map(all.map((s) => [s.key, s]));
+    const used = new Set();
+    const out = [];
+    GROUPS.forEach(([name, keys]) => {
+      const items = keys.map((k) => byKey.get(k)).filter(Boolean);
+      items.forEach((s) => used.add(s.key));
+      if (items.length) out.push([name, items]);
+    });
+    const rest = all.filter((s) => !used.has(s.key));
+    if (rest.length) out.push(["More", rest]);
+    return out.map(([name, items], idx) =>
+      `${idx ? '<span class="tab-sep" aria-hidden="true"></span>' : ""}<span class="tab-grp">${name}</span>${items.map(sportTab).join("")}`
+    ).join("");
+  }
 
   function render() {
     const head = document.getElementById("site-header");
     if (!head || document.getElementById("tabBar")) return;
+    const hasAcct = !!window.SITE?.googleClientId;
+    const inner = head.querySelector(".header-inner");
+    const actions = head.querySelector(".header-actions");
+    if (inner && actions) {
+      const ws = document.createElement("nav");
+      ws.className = "ws-nav";
+      ws.setAttribute("aria-label", "Primary");
+      ws.innerHTML =
+        wsTab("home", base + "#home", "Home", HOUSE) +
+        wsTab("parlays", base + "#parlays", 'Parlays<b class="tab-n ws-n" hidden></b>', TICKET) +
+        (hasAcct ? wsTab("social", base + "#social", "Social", PEOPLE) : "") +
+        wsTab("money", base + "#money", "Money", WALLET) +
+        wsTab("dash", "dashboards.html", "Dashboards", GRID) +
+        (hasAcct ? wsTab("feedback", base + "#feedback", "Feedback", CHAT, "ws-fb") : "");
+      const oldNav = inner.querySelector("#site-nav");
+      if (oldNav) oldNav.replaceWith(ws);
+      else actions.insertAdjacentElement("beforebegin", ws);
+      actions.insertAdjacentHTML("beforebegin", `<div class="head-search">${searchBox("")}</div>`);
+    }
+
     const nav = document.createElement("nav");
     nav.id = "tabBar";
     nav.className = "tabbar";
-    nav.setAttribute("aria-label", "Parlays and sports");
-    nav.innerHTML = `<div class="container tabbar-in">
-      ${tab("home", base + "#home", "Home", HOUSE, "tab-ico")}
-      ${tab("parlays", base + "#parlays", "Parlays", TICKET + '<b class="tab-n" hidden></b>', "tab-ico")}
-      ${window.SITE?.googleClientId ? tab("social", base + "#social", "Social", PEOPLE, "tab-ico") : ""}
-      ${tab("money", base + "#money", "Money", WALLET, "tab-ico")}
-      ${tab("dash", "dashboards.html", "Dashboards", GRID, "tab-ico")}
-      ${window.SPORTS.map((s) => tab(s.key, `${base}#${s.key}`, s.label, `<img src="${s.logo}" alt="">`)).join("")}
-      ${window.SITE?.googleClientId ? tab("feedback", base + "#feedback", "Feedback", CHAT, "tab-ico") : ""}</div>`;
+    nav.setAttribute("aria-label", "Sports");
+    nav.innerHTML = `<div class="container tabbar-in">${groupedSports()}</div>`;
     head.appendChild(nav);
-    head.querySelector(".header-actions").insertAdjacentHTML("beforebegin", `<div class="head-search">${searchBox("")}</div>`);
     set(cur.key, cur.count);
   }
+
   let last = null;
   const cur = { key: onDash ? "dash" : "", count: undefined };   // site.js draws the header late, so remember what's open
   function set(key, count) {
     cur.key = key;
     if (count !== undefined) cur.count = count;
+    const head = document.getElementById("site-header");
+    if (!head) return;
+    head.querySelectorAll(".tab").forEach((a) => (a.dataset.tab === key ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+    if (count !== undefined) {
+      const n = head.querySelector(".tab-n");
+      if (n) { n.hidden = !count; n.textContent = count || ""; }
+    }
     const bar = document.querySelector(".tabbar-in");
-    if (!bar) return;
-    bar.querySelectorAll(".tab").forEach((a) => (a.dataset.tab === key ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-    if (count !== undefined) { const n = bar.querySelector(".tab-n"); n.hidden = !count; n.textContent = count || ""; }
-    const on = bar.querySelector('[aria-current="page"]');
+    const on = bar?.querySelector('[aria-current="page"]');
     if (on && key !== last) bar.scrollTo({ left: on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2, behavior: last ? "smooth" : "auto" });
+    const ws = head.querySelector(".ws-nav");
+    const onWs = ws?.querySelector('[aria-current="page"]');
+    if (onWs && key !== last) ws.scrollTo({ left: onWs.offsetLeft - (ws.clientWidth - onWs.offsetWidth) / 2, behavior: last ? "smooth" : "auto" });
     last = key;
   }
   // Privacy and Terms in the footer (site.js draws the footer first)

@@ -580,24 +580,48 @@ input[type="date"].input { color-scheme: inherit; }
 .tk-pick .imp { margin-left: 4px; }
 
 /* =====================================================================
-   TAB BAR — My Parlays, every sport, Dashboards (tabs.js)
+   TWO-TIER HEADER & SPORTS RAIL (tabs.js) + EDITORIAL TYPOGRAPHY
    ===================================================================== */
-:root { --tape-h: 74px; }                       /* height of the bar: anchors stop below it */
-.menu-btn { display: none !important; }         /* no menu: the tab bar is the navigation */
+:root { --tape-h: 62px; }                       /* height of the sports rail: anchors stop below it */
+.menu-btn { display: none !important; }         /* no menu: the two-tier header is the navigation */
+.header-inner { gap: 14px; }
 .header-actions { margin-left: auto; }
-.tabbar { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.tabbar-in { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; position: relative; }
+.ws-nav { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.ws-tab {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px;
+  font-size: .85rem; font-weight: 500; color: var(--text-muted); white-space: nowrap;
+  transition: color .15s, background .15s;
+}
+.ws-tab svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.ws-tab:hover { color: var(--text); background: var(--bg-subtle); }
+.ws-tab[aria-current="page"] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.ws-n {
+  min-width: 18px; height: 18px; padding: 0 5px; display: inline-grid; place-items: center;
+  border-radius: 999px; background: var(--accent); color: var(--accent-ink);
+  font-family: var(--font-mono); font-size: .68rem; font-weight: 700; line-height: 1;
+}
+.ws-fb { margin-left: 2px; }
+
+.tabbar { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg-subtle) 55%, var(--bg)); }
+.tabbar-in { display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; position: relative; max-width: 1200px; }
 .tabbar-in::-webkit-scrollbar { display: none; }
-.tab { flex: 1 0 auto; min-width: 57px; height: 73px; display: grid; justify-items: center; align-content: center; gap: 5px; padding: 0 3px; border-bottom: 3px solid transparent; transition: background .15s; }
-.tab:hover { background: var(--hover-fill); }
-.tab-img { position: relative; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: #fff; border: 1px solid var(--border); }
-.tab-img img { width: 27px; height: 27px; object-fit: contain; }
-.tab-ico .tab-img { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
-.tab-ico svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.tab-n { position: absolute; top: -4px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-size: .66rem; }
-.tab-label { font-size: .7rem; line-height: 1; color: var(--text-muted); white-space: nowrap; }
-.tab[aria-current="page"] { border-bottom-color: var(--accent); }
-.tab[aria-current="page"] .tab-label { color: var(--text); font-weight: 600; }
+.tab-grp {
+  font-family: var(--font-mono); font-size: .64rem; font-weight: 600; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--text-faint); padding: 0 6px 0 2px; white-space: nowrap; flex: none;
+}
+.tab-sep { width: 1px; height: 26px; background: var(--border-strong); margin: 0 6px; flex: none; }
+.tabbar .tab { flex: 0 0 auto; min-width: 52px; height: 60px; display: grid; justify-items: center; align-content: center; gap: 4px; padding: 0 6px; border-bottom: 3px solid transparent; transition: background .15s; }
+.tabbar .tab:hover { background: var(--hover-fill); }
+.tabbar .tab-img { position: relative; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #fff; border: 1px solid var(--border); }
+.tabbar .tab-img img { width: 22px; height: 22px; object-fit: contain; }
+.tabbar .tab-label { font-size: .68rem; line-height: 1; color: var(--text-muted); white-space: nowrap; }
+.tabbar .tab[aria-current="page"] { border-bottom-color: var(--accent); }
+.tabbar .tab[aria-current="page"] .tab-label { color: var(--text); font-weight: 600; }
+
+/* editorial typography hierarchy + tabular numbers */
+.h-page { font-weight: 700; letter-spacing: -0.03em; }
+.an-h { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; }
+.mono, .mk, .st-v, .td-v, .sum-odds b, .tk-pay b, .gm-score, .mn-hero b { font-variant-numeric: tabular-nums; }
 
 /* ---------- slim page head: logo, name, the sport's own tabs ---------- */
 .page:has(.page-head--slim) { padding-top: 26px; }
@@ -758,18 +782,42 @@ body:has(.slip-bar:not([hidden])) .page { padding-bottom: 120px; }
 .ask-drop a b { display: block; font-weight: 600; line-height: 1.3; }
 .ask-drop em { font-style: normal; font-size: .8rem; color: var(--text-muted); }
 .ask-go span { color: var(--text-muted); }
-.head-search { flex: 1; max-width: 380px; margin-left: auto; }
+.head-search { flex: 1 1 140px; max-width: 260px; margin-left: auto; }
 .head-search + .header-actions { margin-left: 0; }
 .no-hsearch .head-search { visibility: hidden; }
-@media (max-width: 560px) { .site-header .brand-name { display: none; } .no-hsearch .site-header .brand-name { display: block; } .no-hsearch .head-search { display: none; } .no-hsearch .header-actions { margin-left: auto; } }
+@media (max-width: 1060px) {
+  .header-inner { height: auto; min-height: var(--header-h); flex-wrap: wrap; gap: 8px 12px; padding-top: 8px; padding-bottom: 8px; }
+  .ws-nav { order: 10; flex: 0 0 100%; overflow-x: auto; scrollbar-width: none; padding-top: 8px; border-top: 1px solid var(--border); }
+  .ws-nav::-webkit-scrollbar { display: none; }
+  .head-search { max-width: none; }
+  .no-hsearch .head-search { display: none; }
+  .no-hsearch .header-actions { margin-left: auto; }
+}
+@media (max-width: 560px) { .site-header .brand-name { display: none; } .no-hsearch .site-header .brand-name { display: block; } .ws-tab { padding: 6px 9px; font-size: .82rem; } }
 .hm-hero { position: relative; z-index: 2; max-width: 760px; margin: 0 auto; padding: 22px 0 14px; text-align: center; }
 .hm-hero .h-page { margin: 0 0 20px !important; }
 .hm-hero .ask { text-align: left; }
 .page-head--slim:has(.hm-hero) { isolation: auto; z-index: auto; }   /* the suggestions open over the sheet */
 main.page { position: relative; z-index: 0; }
 
-.an-h { margin: 34px 0 14px; font-size: 1.2rem; }
+.an-h { margin: 34px 0 14px; font-size: 1.25rem; }
 #homeView > .an-h:first-child { margin-top: 0; }
+#homeView > .ex-bar + .an-h { margin-top: 22px; }
+.ex-bar { display: flex; align-items: flex-start; gap: 10px 14px; flex-wrap: wrap; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
+.ex-bar-k { font-family: var(--font-mono); font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); padding-top: 8px; white-space: nowrap; }
+.ex-chips { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; min-width: 0; }
+.ex-chip {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 5px 12px 5px 6px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
+  font-size: .84rem; font-weight: 500; color: var(--text); line-height: 1.3;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.ex-chip:hover { border-color: var(--accent); background: var(--hover-fill); color: var(--accent); }
+.ex-chip-pics { display: inline-flex; align-items: center; flex: none; }
+.ex-chip-pics img { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; object-position: center top; border: 1px solid var(--border); background: var(--bg-subtle); }
+.ex-chip-pics img.ex-logo { object-fit: contain; padding: 2px; background: #fff; }
+.ex-chip-pics img + img { margin-left: -6px; }
+@media (max-width: 560px) { .ex-chip { border-radius: 16px; } }
 .ex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; }
 .ex { display: flex; align-items: center; gap: 16px; padding: 14px 16px; }
 .ex:hover, .story:hover, a.gcard:hover { border-color: var(--accent); transform: none; }
