@@ -36,7 +36,7 @@ window.SITE = {
   // Cloudflare Web Analytics (visit counts, no cookies). Cloudflare › Analytics & Logs › Web Analytics ›
   // Add a site › bettorsdata.com, then paste the token from the snippet it shows (token: "…") here.
   // It's public (it ends up in every page), so it's fine in this file.
-  analyticsToken: "",
+  analyticsToken: "deac981b2be7420488af2cc7918b558c",
 
   tickerTape: [],
 
