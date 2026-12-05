@@ -13,6 +13,8 @@ window.SITE = {
   nav: [],   // the tab bar (tabs.js) is the navigation
   headerCta: null,
 
+  oddsApi: "https://api.bettorsdata.com",   // our odds server (worker/odds-worker.js). "" turns it off
+
   theme: {
     accent: "#8A6A1F",          // bronze
     accentDark: "#E0C27A",      // light gold in dark mode

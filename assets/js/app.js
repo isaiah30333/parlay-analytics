@@ -2777,7 +2777,9 @@
     const gl = playerRows(path, p.id, loadQ, 6), keys = topLines(sport, a?.position?.abbreviation, p.lines);
     const outs = me ? outsFor(path, tid, p.id) : [];
     const lines = keys.map((k) => {
-      const L = p.lines[k], ck = gl.rows && me ? ext.edge.checks({ path, stat: k, L, rows: gl.rows, teamId: tid, oppId: opp.id, oppAbbr: opp.abbr, odds: p.ev.odds, outs }) : [];
+      const L = p.lines[k];
+      if (L.over == null && L.under == null && a) { const d = prices.offers(path, sport.family, p.ev, a.displayName, k).find((o) => o.book === "draftkings" && (L.yes || o.line === L.line)); if (d) { L.over = d.over ?? null; if (!L.yes) L.under = d.under ?? null; } }
+      const ck = gl.rows && me ? ext.edge.checks({ path, stat: k, L, rows: gl.rows, teamId: tid, oppId: opp.id, oppAbbr: opp.abbr, odds: p.ev.odds, outs }) : [];
       return { k, L, ck, sc: ext.edge.score(ck) };
     });
     return { a, me, opp, gl, lines, best: Math.max(0, ...lines.map((x) => Math.abs(x.sc.up - x.sc.down))) };
@@ -2786,7 +2788,7 @@
   function tpCard(sport, path, p, info = propInfo(sport, path, p)) {
     const fam = FAMILIES[sport.family], { a, me, opp, gl } = info, name = a?.displayName || "", it = injuriesFor(path)?.byId[p.id];
     const rows = info.lines.map(({ k, L, ck, sc }) => {
-      const pr = propOf(fam, k), wk = `${p.ev.id}|${p.id}|${k}`;
+      const pr = propOf(fam, k), wk = `${p.ev.id}|${p.id}|${k}`, off = name ? prices.offers(path, sport.family, p.ev, name, k) : [];
       const vals = (gl.rows || []).slice(0, 10).map((x) => pr.sum.reduce((t, s) => t + (logVal(x, s) || 0), 0));
       const known = vals.length && pr.sum.some((s) => gl.rows.some((x) => logVal(x, s) !== undefined));
       const hits = known ? vals.filter((v) => v > (L.yes ? 0.5 : L.line)).length : null;
@@ -2800,7 +2802,7 @@
           ${ck.length ? `<button type="button" class="why ${lean}" data-why="${wk}" aria-expanded="${!!whyOpen[wk]}">${sc.up === sc.down ? `Even, ${sc.up} each way` : lean === "up" ? `${sc.up} for the ${yes}, ${sc.down} against` : `${sc.down} for the ${no}, ${sc.up} against`}</button>`
             : hits != null ? `<span class="tp-hit">${L.yes ? "Yes" : "Over"} in ${hits} of last ${vals.length}</span>` : ""}</span>
         ${L.yes ? btn("over", "Yes", L.over) : btn("over", "Over", L.over) + (L.alt ? "" : btn("under", "Under", L.under))}</div>
-        ${whyOpen[wk] ? `<ul class="why-list">${ck.map((c) => `<li class="${c.v > 0 ? "up" : c.v < 0 ? "down" : ""}"><i aria-hidden="true">${c.v > 0 ? "▲" : c.v < 0 ? "▼" : "–"}</i><span><b>${esc(c.k)}</b>${esc(c.t)}</span></li>`).join("")}</ul>` : ""}`;
+        ${prices.propLine(off, L)}${whyOpen[wk] ? `${prices.propTable(off, L)}<ul class="why-list">${ck.map((c) => `<li class="${c.v > 0 ? "up" : c.v < 0 ? "down" : ""}"><i aria-hidden="true">${c.v > 0 ? "▲" : c.v < 0 ? "▼" : "–"}</i><span><b>${esc(c.k)}</b>${esc(c.t)}</span></li>`).join("")}</ul>` : ""}`;
     }).join("");
     return `<article class="tp-card card">
       <button type="button" class="tp-head" ${playerLink(sport.key, path, p.id)}>${face(name, a?.headshot?.href || headshot(path, p.id), me?.logo, "face-lg")}
@@ -2823,7 +2825,7 @@
     if (gp.sort === "checks") infos.sort((x, y) => y.i.best - x.i.best || y.p.n - x.p.n);
     const ic = load(INJ_URL(path));
     if (!ic.data && !ic.err) ic.p.then(rolesChanged, () => {});
-    return `<div class="stat-chips tab-chips" role="group" aria-label="Sort">${[["checks", "Strongest case"], ["bets", "Most bets"]].map(([k, l]) => `<button type="button" class="chip-btn" data-gp-sort="${k}" aria-pressed="${gp.sort === k}">${l}</button>`).join("")}</div>
+    return `<div class="stat-chips tab-chips" role="group" aria-label="Sort">${[["checks", "Strongest case"], ["bets", "Most bets"]].map(([k, l]) => `<button type="button" class="chip-btn" data-gp-sort="${k}" aria-pressed="${gp.sort === k}">${l}</button>`).join("")}${prices.bar(path, ev)}</div>
       <div class="tp-grid">${infos.slice(0, gp.n).map((x) => tpCard(sport, path, x.p, x.i)).join("")}</div>
       ${infos.length > gp.n ? `<button type="button" class="btn btn-ghost btn-sm more-btn" data-gp-more>Show more</button>` : ""}`;
   }
@@ -3339,7 +3341,8 @@
     catch (_) { prompt("Copy this link:", url); }
   }
 
-  const ext = window.PASearch({
+  const prices = window.PAPrices({ esc, fmtOdds, fmtLine, toDec, redraw: (now) => (now ? ext.render(view) : rolesChanged()) });
+  const ext = window.PASearch({ prices,
     $, esc, face, headshot, getJSON, loadQ, enqueue, parseLog, logVal, propsFor, propOf, FAMILIES, SPORTS, urls, teamLink, playerLink, fmtWhen, fmtOdds, fmtLine, API, num0,
     availableProps, injuriesFor, injImpact, injRow, leaders, results, ago, normSummary, awayHome, teamOf, ymdLocal, NEWS_URL, storyId, newsMem, setLeague, nav, cache,
     redraw: rolesChanged, view: () => view,
@@ -3352,6 +3355,8 @@
 
   const cash = window.PAMoney({
     $, esc, store, uid, ymdLocal, fmtOdds, toDec, parseOddsInput, toast, nav, SPORTS, slipTitle, slipPrice, slipResult, combined, dkLink,
+    fanduelAll: prices.fanduelAll,
+    legLinks: (leg) => { const g = games[gameKey(leg)]; return g?.teams && g.state === "pre" ? prices.legLinks(leg, { date: g.date, teams: g.teams }, sportOf(leg).family) : Promise.resolve([]); },
     slips: () => state.slips, view: () => view, changed: () => { save(); renderAll(); },
   });
 

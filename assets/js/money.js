@@ -241,7 +241,16 @@ window.PAMoney = function (S) {
       if (odds == null) return "Enter the odds you got, like +250.";
       sl.stake = cents(stake); sl.placed = { book: v.book, at: v.at, odds: odds !== c?.am ? odds : null, free: !!v.free };
       store.set("pa-book", v.book); S.changed(); toast(p ? "Updated" : "Logged in Money");
-    }, p ? "Save" : "I placed it", (f) => { f.querySelector("[data-mn-copy]").onclick = () => navigator.clipboard.writeText(text).then(() => toast("Legs copied"), () => prompt("Copy these legs:", text)); });
+    }, p ? "Save" : "I placed it", (f) => {
+      // each sportsbook's link for each leg, when our odds server has them
+      Promise.all(sl.legs.map((l) => S.legLinks(l).catch(() => []))).then((all) => {
+        if (!f.isConnected) return;
+        const lis = f.querySelectorAll(".mn-legs li");
+        all.forEach((links, i) => { const want = links.filter((x) => x.book !== "draftkings" || !lis[i].querySelector("a")).slice(0, 4); if (want.length) lis[i].insertAdjacentHTML("beforeend", `<span class="mn-more">${want.map((x) => `<a class="link-btn" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)} ${fmtOdds(x.price)} ↗</a>`).join("")}</span>`); });
+        const fd = all.map((l) => l.find((x) => x.book === "fanduel")?.url), one = fd.every(Boolean) && S.fanduelAll(fd);
+        if (one) f.querySelector(".mn-bkbtns").insertAdjacentHTML("afterbegin", `<a class="btn btn-ghost btn-sm" href="${esc(one)}" target="_blank" rel="noopener">Try all ${fd.length} on FanDuel ↗</a>`);
+      });
+      f.querySelector("[data-mn-copy]").onclick = () => navigator.clipboard.writeText(text).then(() => toast("Legs copied"), () => prompt("Copy these legs:", text)); });
   }
 
   // ------------------------------------------------------------ import a bet history file

@@ -804,7 +804,7 @@ window.PASearch = function (S) {
     const body = tab === "hot" ? gameHotHTML(g, path, fam) : tab === "props" ? S.gamePropsHTML(sp, path, ev) : tab === "news" ? gameNewsHTML(g, path, fam)
       : tab === "box" ? stats + plays + boxSec
       : post ? line + rc + bets + tops + hist
-      : (g.state === "in" ? line : "") + S.gameLinesHTML(sp, ev) + matchupHTML(d, g, ev, path, fam) + tops + hist;
+      : (g.state === "in" ? line : "") + S.gameLinesHTML(sp, ev) + (pre ? S.prices.html(sp, path, ev) : "") + matchupHTML(d, g, ev, path, fam) + tops + hist;
     const keep = [".log-wrap", ".game-chips"].map((q) => el.querySelector(q)?.scrollLeft || 0);
     el.innerHTML = head + seg + body;
     [".log-wrap", ".game-chips"].forEach((q, i) => { const x = el.querySelector(q); if (x && keep[i]) x.scrollLeft = keep[i]; });

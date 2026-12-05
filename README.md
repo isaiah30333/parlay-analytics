@@ -51,6 +51,16 @@ One tab bar runs across every page: **Home**, **Parlays**, one tab per sport, an
 - **Dashboards** (`dashboards.html`): build your own boards from panels: scores, odds, standings, team results, player game logs, comparisons, leaders, your parlay, notes. Resize, drag, duplicate, share, export.
 - Refreshes every 20 seconds while anything is live. Parlays are saved in the browser.
 
+## Odds server (`worker/odds-worker.js`)
+
+A Cloudflare Worker at `https://api.bettorsdata.com` (address set in `config.js` as `oddsApi`) calls [The Odds API](https://the-odds-api.com) for every sportsbook's prices. `assets/js/prices.js` shows them on match pages, under props, and as bet slip links in Place it. If the server is missing or out of credits, the site falls back to ESPN's DraftKings numbers.
+
+- The API key is a secret on the Worker. **Never put it in this repo**, which is public.
+- Settings on the Worker: `ODDS_KEY` (secret), `CACHE` (KV namespace), and optional `DAILY_CREDITS` (15), `LINES_MINUTES` (240), `PROPS_MINUTES` (240). On the $30 plan try 600, 60 and 120.
+- Game lines cost 3 credits per league. Props cost up to 5 per game and only load when someone presses Compare sportsbooks.
+- `https://api.bettorsdata.com/status` shows whether it's set up and credits used today.
+- Changing the file here doesn't change the live Worker. Paste it into Cloudflare again.
+
 ## How the numbers work (`assets/js/edge.js`)
 
 - **Our number** (NBA, WNBA, NFL): each team's rating, adjusted for opponents faced and pulled toward average early in the season, plus home edge, back-to-backs and injuries. NBA ratings use points per game margin; NFL ratings are half point margin and half the margin their net yards per play would normally produce. The constants are in `MODEL`. It's a simple model, so a gap under 2.5 points (2 in the NFL) is called too close.
