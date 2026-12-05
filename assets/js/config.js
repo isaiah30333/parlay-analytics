@@ -5,7 +5,9 @@
 window.SITE = {
   name: "BettorsData",
   tagline: "Every leg, one screen",
-  monogram: "BD",
+  monogram: "BD",                              // only used if the image below is removed
+  monogramImage: "assets/img/logo-mark.png",
+  monogramZoom: 1,
 
   email: "",
   linkedin: "",
@@ -21,8 +23,8 @@ window.SITE = {
     radius: "12px",
     defaultMode: "system"
   },
-  heroImage: "assets/img/casino-deco.svg",
-  heroCredit: null,   // original artwork, no credit needed
+  heroImage: "assets/img/stadium.jpg",
+  heroCredit: null,   // the site's own artwork
 
   fonts: { heading: "Inter Tight", body: "Inter", mono: "JetBrains Mono" },
 

@@ -1135,3 +1135,12 @@ span.ph-new { display: flex; gap: 8px; }
 .mn-add .card:hover { border-color: var(--accent); }
 .mn-add .card > span:last-child { font-size: .86rem; font-weight: 600; color: var(--accent); }
 .mn-note { margin-top: 16px; }
+
+/* =====================================================================
+   BRAND: shield icon, navy banner with the stadium art on the right
+   ===================================================================== */
+.brand-mark--img { --mark-zoom: 1; width: 40px; height: 40px; border-radius: 10px; background: #0a111f; }
+:root.has-hero-img .page-head::before {
+  background: linear-gradient(90deg, #080f1d 0%, #080f1d 8%, rgba(8,15,29,.35) 55%, rgba(8,15,29,0) 100%) right / min(720px, 100%) 100% no-repeat,
+    var(--hero-img) right 14% / min(720px, 100%) auto no-repeat, #080f1d;
+}
