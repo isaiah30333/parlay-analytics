@@ -18,8 +18,8 @@ window.SITE = {
   oddsApi: "https://api.bettorsdata.com",   // our odds server (worker/odds-worker.js). "" turns it off
 
   theme: {
-    accent: "#8A6A1F",          // bronze
-    accentDark: "#E0C27A",      // light gold in dark mode
+    accent: "#047857",          // logo green, dark enough to read on white
+    accentDark: "#1FE39A",      // logo green in dark mode
     radius: "12px",
     defaultMode: "system"
   },

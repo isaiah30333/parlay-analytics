@@ -35,14 +35,14 @@
   background: var(--hero-scrim), var(--hero-img) center 50% / cover no-repeat;
 }
 :root.has-hero-img .page-head { color: #fff; padding-bottom: calc(36px + var(--sheet-lift)); margin-bottom: 0; }
-:root.has-hero-img .page-head .eyebrow { color: #E8C36A; }
+:root.has-hero-img .page-head .eyebrow { color: #5FF0B8; }
 :root.has-hero-img .page-head .muted { color: rgba(255,255,255,.82); }
 :root.has-hero-img .page-head :is(.seg, .live-pill) {
   background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.28); color: rgba(255,255,255,.85);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
 :root.has-hero-img .page-head .seg button { color: rgba(255,255,255,.85); }
-:root.has-hero-img .page-head .seg button[aria-selected="true"] { background: #fff; color: #5a4512; }
+:root.has-hero-img .page-head .seg button[aria-selected="true"] { background: #fff; color: #064e3b; }
 :root.has-hero-img .page-head .btn-ghost { color: #fff; border-color: rgba(255,255,255,.45); background: rgba(255,255,255,.06); }
 :root.has-hero-img .page-head .btn-ghost:hover { background: rgba(255,255,255,.14); border-color: #fff; }
 .page-head .muted { max-width: 40em; }
@@ -1143,4 +1143,15 @@ span.ph-new { display: flex; gap: 8px; }
 :root.has-hero-img .page-head::before {
   background: linear-gradient(90deg, #080f1d 0%, #080f1d 8%, rgba(8,15,29,.35) 55%, rgba(8,15,29,0) 100%) right / min(720px, 100%) 100% no-repeat,
     var(--hero-img) right 26% / min(720px, 100%) auto no-repeat, #080f1d;
+}
+
+/* ---------- brand colors: logo green on navy (the accent itself is in config.js) ---------- */
+:root { --bg-subtle: #f3f6f9; --border: #e0e6ed; --border-strong: #c6d0dc; --glow-1: #047857; --glow-2: #38bdf8; --text: #0a1220; --text-muted: #526074; --text-faint: #7d8a9c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --accent-ink: #04140d; --bg: #070c16; --bg-subtle: #101828; --surface: #0f1725; --border: #1f2a3d; --border-strong: #31405a;
+  --glow-1: #0e9f6e; --glow-2: #38bdf8; --text: #f1f5fb; --text-muted: #a3afc2; --text-faint: #74829a;
+} }
+:root[data-theme="dark"] {
+  --accent-ink: #04140d; --bg: #070c16; --bg-subtle: #101828; --surface: #0f1725; --border: #1f2a3d; --border-strong: #31405a;
+  --glow-1: #0e9f6e; --glow-2: #38bdf8; --text: #f1f5fb; --text-muted: #a3afc2; --text-faint: #74829a;
 }
