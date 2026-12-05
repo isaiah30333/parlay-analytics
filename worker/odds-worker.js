@@ -29,6 +29,9 @@
    GET  /data                                    when each saved item last changed
    GET  /data?keys=a,b                           the saved items themselves
    PUT  /data  {key, value}                      save one item (value null removes it)
+   POST /feedback  {kind, message, email}        anyone can send; signed-in people are named
+                                                 (read it in Cloudflare: D1 › bettorsdata › Console,
+                                                  SELECT * FROM feedback ORDER BY at DESC)
    ===================================================================== */
 const P = (...m) => m;
 const HOOPS = P("player_points", "player_rebounds", "player_assists", "player_threes", "player_points_rebounds_assists");
@@ -93,7 +96,11 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id)`,
   `CREATE TABLE IF NOT EXISTS user_data (user_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (user_id, key))`,
+  `CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL,
+     email TEXT, user_id TEXT, username TEXT, device TEXT, ip_hash TEXT)`,
+  `CREATE INDEX IF NOT EXISTS feedback_ip ON feedback(ip_hash, at)`,
 ];
+const FEEDBACK_KINDS = new Set(["idea", "bug", "other"]);
 let schemaReady = null;
 const ensureSchema = (db) => (schemaReady ||= db.batch(SCHEMA.map((q) => db.prepare(q))).catch((e) => { schemaReady = null; throw e; }));
 
@@ -173,6 +180,23 @@ async function account(req, env, url, send) {
   }
 
   const me = await currentUser(req, env);
+  // "last active", for counting active users. At most one write an hour per person.
+  if (me && now - (me.seen_at || 0) > 36e5) await env.DB.prepare("UPDATE users SET seen_at = ? WHERE id = ?").bind(now, me.id).run();
+
+  if (path === "/feedback" && method === "POST") {
+    const b = await body(), msg = String(b.message || "").trim(), kind = FEEDBACK_KINDS.has(b.kind) ? b.kind : "other";
+    const email = String(b.email || "").trim().slice(0, 200);
+    if (msg.length < 3) return send({ error: "Write a little more first." }, 400);
+    if (msg.length > 4000) return send({ error: "That's too long. Keep it under 4,000 characters." }, 400);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send({ error: "That email doesn't look right." }, 400);
+    const ip = await sha256((req.headers.get("CF-Connecting-IP") || "") + "|" + (env.GOOGLE_CLIENT_ID || ""));
+    const recent = await env.DB.prepare("SELECT count(*) n FROM feedback WHERE ip_hash = ? AND at > ?").bind(ip, now - 36e5).first();
+    if (recent.n >= 5) return send({ error: "Thanks! That's a lot of feedback for one hour. Try again later." }, 429);
+    await env.DB.prepare("INSERT INTO feedback (at, kind, message, email, user_id, username, device, ip_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(now, kind, msg, email || null, me?.id || null, me?.username || null, String(b.device || "").slice(0, 300) || null, ip).run();
+    return send({ ok: true });
+  }
+
   if (path === "/auth/signout" && method === "POST") {
     if (me) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(me.token_hash).run();
     return send({ ok: true }, 200, { "Set-Cookie": setCookie("", 0) });
@@ -194,6 +218,7 @@ async function account(req, env, url, send) {
   if (path === "/me/delete" && method === "POST") {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM user_data WHERE user_id = ?").bind(me.id),
+      env.DB.prepare("UPDATE feedback SET user_id = NULL, username = NULL WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(me.id),
       env.DB.prepare("DELETE FROM users WHERE id = ?").bind(me.id),
     ]);
@@ -229,7 +254,7 @@ function usernameProblem(n) {
   if (RESERVED.has(n.toLowerCase())) return "That name is reserved.";
   return "";
 }
-const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data"]);
+const ACCOUNT_PATHS = new Set(["/auth/google", "/auth/signout", "/me", "/me/delete", "/username", "/data", "/feedback"]);
 
 export default {
   async fetch(req, env) {

@@ -1734,6 +1734,7 @@
   function routeFromHash() {
     const h = location.hash;
     if (cash.route(h)) { setLeague(board.sport, board.league); view = "money"; return; }
+    if (h === "#feedback" && fb.on) { setLeague(board.sport, board.league); view = "feedback"; return; }
     const other = ext.route(h);   // home, questions, games, stories, athletes (search.js)
     if (other) { if (other !== "game" && other !== "athlete") setLeague(board.sport, board.league); view = other; return; }
     let m = h.match(/^#(teams|team|player)\/([^/]+)(?:\/(\d+))?(?:\/([^/]+))?/);
@@ -1772,6 +1773,7 @@
     if (view === "news") renderNews();
     ext.render(view);
     cash.render();
+    if (view === "feedback") fb.render();
   }
   function nav(hash) {
     if (location.hash !== hash) history.pushState(null, "", hash);
@@ -2972,15 +2974,15 @@
   // ============================================================ RENDER: all
   function renderAll() {
     const track = view === "track";
-    ["home", "ask", "game", "story", "athlete", "money", "track", "build", "hot", "props", "teams", "news"].forEach((v) => ($(`#${v}View`).hidden = view !== v));
+    ["home", "ask", "game", "story", "athlete", "money", "feedback", "track", "build", "hot", "props", "teams", "news"].forEach((v) => ($(`#${v}View`).hidden = view !== v));
     const nOpen = state.slips.filter((sl) => !sl.done && sl.legs.length).length;
-    const open = /^(home|ask|story|money)$/.test(view);   // pages that don't belong to one sport
-    window.PATabs?.set(track ? "parlays" : view === "home" || view === "money" ? view : open ? "" : board.sport, nOpen);
+    const open = /^(home|ask|story|money|feedback)$/.test(view);   // pages that don't belong to one sport
+    window.PATabs?.set(track ? "parlays" : /^(home|money|feedback)$/.test(view) ? view : open ? "" : board.sport, nOpen);
     document.body.classList.toggle("no-hsearch", view === "home" || view === "ask");
     renderHead();
     const sport = curSport();
     const lb = $("#leagueBar");
-    lb.innerHTML = !track && view !== "money" && !ext.has(view) && sport.leagues && !(view === "teams" && tm.mode !== "list") ? leagueNav(sport, board.league) : "";
+    lb.innerHTML = !track && view !== "money" && view !== "feedback" && !ext.has(view) && sport.leagues && !(view === "teams" && tm.mode !== "list") ? leagueNav(sport, board.league) : "";
     lb.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
     if (track) { hideAdded(); renderTrack(); }
     cash.render();
@@ -2992,6 +2994,7 @@
     const tabOf = { game: "build", athlete: "teams" }[view] || view;
     const html = view === "home" ? `<div class="hm-hero"><h1 class="h-page">Ask about any player, team or game</h1>${window.PATabs.searchBox("", true)}<button type="button" class="hm-tour" data-tour-start>New here? Take the tour</button></div>`
       : view === "money" ? cash.head()
+      : view === "feedback" ? fb.head()
       : view === "ask" ? `<div class="hm-hero">${window.PATabs.searchBox(ext.ask.q, true)}</div>`
       : view === "game" || (view === "athlete" && /^#bout/.test(location.hash)) ? `<div class="ph-row"><span class="ph-logo"><img src="${esc(sport.logo)}" alt=""></span><a class="btn btn-ghost btn-sm" href="${hashFor("build")}">‹ All ${esc(sport.label)} ${esc(subTabs(sport)[0][1].toLowerCase())}</a>
           <button type="button" class="icon-btn ph-refresh" id="refreshBtn" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6"/></svg></button></div>`
@@ -3009,7 +3012,7 @@
     headHTML = html;
     const el = $("#pageHead");
     el.innerHTML = html;
-    document.title = view === "home" ? "BettorsData" : `${view === "track" ? "My Parlays" : view === "money" ? "Money" : view === "ask" ? ext.ask.q || "Search" : view === "story" ? "Story" : sport.label} · BettorsData`;
+    document.title = view === "home" ? "BettorsData" : `${view === "track" ? "My Parlays" : view === "money" ? "Money" : view === "feedback" ? "Feedback" : view === "ask" ? ext.ask.q || "Search" : view === "story" ? "Story" : sport.label} · BettorsData`;
     const on = el.querySelector('.seg [aria-selected="true"]');
     if (on) on.parentNode.scrollLeft = on.offsetLeft - 40;
   }
@@ -3359,6 +3362,8 @@
     legLinks: (leg) => { const g = games[gameKey(leg)]; return g?.teams && g.state === "pre" ? prices.legLinks(leg, { date: g.date, teams: g.teams }, sportOf(leg).family) : Promise.resolve([]); },
     slips: () => state.slips, view: () => view, changed: () => { save(); renderAll(); },
   });
+
+  const fb = window.PAFeedback({ $, esc, toast });
 
   window.PASlipIn({
     $, esc, getJSON, urls, teamOf, awayHome, propOf, FAMILIES, fmtOdds, fmtWhen, parseOddsInput, ymdLocal, uid, toast, nav, slipTitle, legPic, ...ext._, form: cash.form, fld: cash.fld, bookSel: cash.bookSel,

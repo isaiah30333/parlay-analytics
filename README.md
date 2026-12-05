@@ -22,7 +22,7 @@ Boxing isn't included because ESPN has no feed for it.
 
 ## How it works
 
-One tab bar runs across every page: **Home**, **Parlays**, one tab per sport, and **Dashboards**. A search box is in the header of every page. Every tab has its own address (`#parlays`, `#nba`, `#nba/hot`, `#soccer/3/teams`), so links and the back button work.
+One tab bar runs across every page: **Home**, **Parlays**, **Money**, **Dashboards**, one tab per sport, and **Feedback** (shown once accounts are set up). A search box is in the header of every page. Every tab has its own address (`#parlays`, `#nba`, `#nba/hot`, `#soccer/3/teams`), so links and the back button work.
 
 - **Home:** the search box, example questions, today's games and top stories.
 - **Search and questions** (`#ask/...`): type a player, team, game or a question. Questions are matched by rules, not AI. It understands:
@@ -74,6 +74,8 @@ Google sign-in, so parlays, bets and dashboards follow a person to any device. S
 - **This browser and the account both have data** at sign-in: the person picks which to keep. Closing that question signs them out with nothing changed.
 - **Sign out** asks whether to also remove the data from this browser (checked by default, for shared computers). **Delete account** removes the account and everything saved in it.
 - **Only bettorsdata.com may call the account routes** (checked by `Origin`), so another site can't act for a signed-in visitor.
+- **Feedback** (`#feedback`, `assets/js/feedback.js`): an idea, a problem or anything else, with an optional reply email. Anyone can send; signed-in people's usernames are attached. At most 5 an hour from one connection. Read it in Cloudflare under D1 › bettorsdata › Console: `SELECT * FROM feedback ORDER BY at DESC`.
+- **Last active:** each account's `seen_at` updates at most once an hour while they use the site, and `created_at` is when they signed up, so active and new users can be counted.
 - **Social section** (feed, likes, comments, follows, weekly leaderboard) comes next and builds on these accounts. The leaderboard will have both a % return board and a $ won board.
 
 ## How the numbers work (`assets/js/edge.js`)
@@ -94,6 +96,7 @@ The site was first called Parlay Analytics. The repo name, saved-data keys (`par
 - `assets/js/tabs.js`: the tab bar shared by both pages
 - `assets/js/slipin.js`: reads sportsbook slips into parlays
 - `assets/js/tour.js`: the first-visit intro. Edit the steps in `STEPS`
+- `assets/js/feedback.js`: the Feedback page
 - `assets/js/account.js`: Sign in, the account menu, and copying saves to the account
 - `assets/js/money.js`: the Money tab, the Place it form and CSV import
 - `assets/js/edge.js`: power ratings, rest spots, injury pricing, prop checks and the flags on game cards

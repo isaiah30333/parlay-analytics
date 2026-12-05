@@ -1191,3 +1191,13 @@ span.ph-new { display: flex; gap: 8px; }
 .site-header .brand, .header-actions { flex: none; }
 @media (max-width: 560px) { .header-inner { gap: 8px; } .header-actions { gap: 6px; } }
 @media (max-width: 480px) { .acct-pick { grid-template-columns: 1fr; } .header-actions .acct-signin { padding-inline: 11px; } }
+
+/* ---------- feedback page (feedback.js) ---------- */
+.fb-card { max-width: 640px; padding: 20px; display: grid; gap: 14px; }
+.fb-card textarea { resize: vertical; font-size: 16px; line-height: 1.5; }
+.fb-card .input[type="email"] { font-size: 16px; }
+.fb-card p { margin: 0; }
+.fb-card .mn-err:empty { display: none; }
+.fb-kinds { justify-self: start; max-width: 100%; overflow-x: auto; }
+.fb-kinds button { white-space: nowrap; }
+.fb-done h2 { margin: 0; }
