@@ -33,7 +33,7 @@ Ask: does it help a serious bettor **check a bet** or **see others' reasoning**?
 
 ## Next to build
 
-- **Pick proof.** When posting a parlay, the poster chooses which stats to attach to each leg (for example "hit 7 of last 10, avg 20.8" or "4 of 5 vs ORL"). Those stats appear under the leg in the post, next to the poster's own words.
+- Nothing agreed yet. **Pick proof** (the poster chooses up to 3 stats to show under each leg of a posted parlay) was built on 2026-12-05.
 
 ## Not decided yet
 
