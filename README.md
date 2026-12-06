@@ -119,7 +119,7 @@ The site was first called Parlay Analytics. The repo name, saved-data keys (`par
 - `assets/js/sports.js`: each sport's ESPN path and its prop list. Add a sport or prop here.
 - `assets/js/tabs.js`: the tab bar shared by both pages
 - `assets/js/slipin.js`: reads sportsbook slips into parlays
-- `assets/js/tour.js`: the first-visit intro. Edit the steps in `STEPS`
+- `assets/js/tour.js`: the first-visit intro, 3 short steps (what the site is, tap a line, follow it live). Edit them in `STEPS`; keep it short
 - `assets/js/feedback.js`: the Feedback page
 - `assets/js/share.js`: the Share window on a parlay: a fixed message written from the parlay (legs, odds, payout, and a link that opens the parlay on BettorsData; not editable, so every share says the same thing) sent through Messages, WhatsApp, X, Facebook, Messenger (phones), Reddit, Telegram, email or the phone's share menu, plus two pictures: a see-through sticker (the numbers in white, Strava-style) that Copy sticker puts on the clipboard to paste onto a photo in an Instagram story, and a 4:5 card of the whole slip. Every line in both is measured to fit, so nothing overlaps. Facebook and Messenger only take a link, so the message is copied to paste in. Logos in `assets/img/social/`.
 - `assets/js/live.js`: the live chat and the X button on game and fight pages (the play-by-play itself is drawn in `search.js`)
