@@ -808,7 +808,7 @@ main.page { position: relative; z-index: 0; }
 #homeView.has-live { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
 #homeView[hidden] { display: none; }
 .hm-main { min-width: 0; }
-.hm-live { position: sticky; top: calc(var(--header-h) + 12px); display: flex; flex-direction: column; height: calc(100vh - var(--header-h) - 28px); max-height: 760px; min-height: 360px; padding: 0; overflow: hidden; }
+.hm-live { position: sticky; top: calc(var(--header-h) + var(--tape-h, 0px) + 12px); display: flex; flex-direction: column; height: calc(100vh - var(--header-h) - var(--tape-h, 0px) - 28px); max-height: 760px; min-height: 360px; padding: 0; overflow: hidden; }
 .lv-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
 .lv-head h2 { margin: 0; font-size: .95rem; }
 .lv-head .live-dot { flex: none; background: var(--up); animation: pulse 1.6s ease-in-out infinite; }
@@ -1611,7 +1611,7 @@ span.ph-new { display: flex; gap: 8px; }
 @keyframes lv-pulse { 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .lv-dot::before { animation: none; } }
 .lv-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-.lv-grid > .lv-chat { position: sticky; top: 140px; margin-top: 44px; }
+.lv-grid > .lv-chat { position: sticky; top: calc(var(--header-h) + var(--tape-h, 0px) + 14px); margin-top: 44px; }
 .lv-card { padding: 4px 0; }
 .lv-plays { list-style: none; margin: 0; padding: 0; max-height: 640px; overflow-y: auto; }
 .lv-plays li { display: grid; grid-template-columns: 74px 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 16px; border-top: 1px solid var(--border); font-size: .88rem; }
