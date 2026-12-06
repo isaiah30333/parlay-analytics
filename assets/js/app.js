@@ -859,7 +859,7 @@
         </div>
         <div class="match-more">
           ${sport.props ? `<a class="mk mk-text mk-main" href="${open}/props">Player props</a>` : mk(`data-mid="${m.mid}" data-market="prop"`, "Player props", "", "mk-text mk-main")}
-          ${mk(`data-mid="${m.mid}" data-market="${sport.props ? "prop" : "teamTotal"}" data-pick="${teams[0].id}"`, sport.props ? "Build a bet" : "Team totals", "", "mk-text")}
+          ${sport.props ? "" : mk(`data-mid="${m.mid}" data-market="teamTotal" data-pick="${teams[0].id}"`, "Team totals", "", "mk-text")}
         </div>
         ${board.draft?.mid === m.mid ? editorHTML(m) : ""}
       </div>`;
