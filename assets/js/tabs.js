@@ -117,4 +117,28 @@
   });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", render);
   else render();
+
+  // phones: the page tabs and the sports row slide away while scrolling down, and come back on any scroll up
+  const PHONE = matchMedia("(max-width: 760px)"), root = document.documentElement;
+  let lastY = scrollY, hold = 0, ticking = false;
+  const tuck = (on) => {
+    if (root.classList.contains("nav-tucked") === on) return;
+    root.classList.toggle("nav-tucked", on);
+    hold = Date.now() + 350;   // the header changing height moves the page: ignore that scroll
+  };
+  addEventListener("scroll", () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      const y = Math.max(0, scrollY);
+      if (!PHONE.matches || y < 120) { tuck(false); lastY = y; return; }
+      if (Date.now() < hold) { lastY = y; return; }
+      if (y > lastY + 8) tuck(true); else if (y < lastY - 8) tuck(false); else return;
+      lastY = y;
+    });
+  }, { passive: true });
+  PHONE.addEventListener?.("change", () => { if (!PHONE.matches) tuck(false); });
+  // opening a new page shows the tabs again
+  addEventListener("hashchange", () => tuck(false));
 })();

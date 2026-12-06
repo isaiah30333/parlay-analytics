@@ -117,7 +117,7 @@ The site was first called Parlay Analytics. The repo name, saved-data keys (`par
 - `assets/js/config.js`: name, colors, fonts, header photo (same template as isaiah30333.github.io)
 - `assets/js/site.js`, `assets/css/base.css`, `assets/css/drawer.css`: copied from the personal site template. Keep them in sync by copying, not editing.
 - `assets/js/sports.js`: each sport's ESPN path and its prop list. Add a sport or prop here.
-- `assets/js/tabs.js`: the tab bar shared by both pages
+- `assets/js/tabs.js`: the tab bar shared by both pages; on phones the page tabs and sports row tuck away while scrolling down and return on scroll up
 - `assets/js/slipin.js`: reads sportsbook slips into parlays
 - `assets/js/tour.js`: the first-visit intro, 3 short steps (what the site is, tap a line, follow it live). Edit them in `STEPS`; keep it short
 - `assets/js/feedback.js`: the Feedback page
