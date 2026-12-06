@@ -1475,7 +1475,7 @@
       const highs = (team?.list || []).filter((it) => injImpact(it, leg.path)?.level === "high");
       return highs.length ? `${t.abbr}: ${highs.map((h) => h.name.split(" ").slice(-1)[0]).join(", ")}` : "";
     }).filter(Boolean);
-    return bits.length ? ` <span class="imp imp-high" title="High-impact injuries in this game"><i class="imp-bars" aria-hidden="true"><b></b><b></b><b></b></i>Key out · ${esc(bits.join(" · "))}</span>` : "";
+    return bits.length ? ` <span class="imp imp-high" title="${esc(`Key players out: ${bits.join(" · ")}`)}" aria-label="${esc(`Key players out: ${bits.join(" · ")}`)}"><i class="imp-bars" aria-hidden="true"><b></b><b></b><b></b></i>Key out</span>` : "";
   }
 
   function legPic(leg) {
@@ -1614,12 +1614,12 @@
     let weakTxt = "";
     if (weak && net(weak) < 0) {
       const rest = combined(sl.legs.filter((l) => l !== weak.l));
-      weakTxt = `<p class="tk-weak"><span>Weakest leg: <b>${esc(slipTitle(weak.l))}</b>${weak.c.short ? ` (${esc(weak.c.short)})` : ""}.${rest ? ` Without it: <b class="mono">${fmtOdds(rest.am)}</b>, ${money(sl.stake)} pays ${money(sl.stake * rest.dec)}.` : ""}</span>
+      weakTxt = `<p class="tk-weak"><span>Weakest: <b>${esc(slipTitle(weak.l))}</b>${rest ? ` · without it <b class="mono">${fmtOdds(rest.am)}</b>` : ""}</span>
         ${!sl.placed && sl.id === state.active ? `<button type="button" class="link-btn" data-remove="${esc(weak.l.id)}">Drop it</button>` : ""}</p>`;
     }
     const all = cs.length === sl.legs.length && cs.every((x) => x.c.fair != null), c = slipPrice(sl);
-    const fairTxt = all && c ? (() => { const f = cs.reduce((t, x) => t * x.c.fair, 1), pay = 1 / c.dec; return `<p class="muted small tk-fair">Fair chance it hits, vig removed: <b>${pctc(f)}</b>. The payout prices it at ${pctc(pay)}${f > pay ? ", so the price is better than fair" : f < pay - 0.005 ? `, so the book keeps about ${Math.round((1 - f / pay) * 100)}% of the value` : ""}.</p>`; })() : "";
-    return `<div class="tk-check"><div class="tk-check-row"><span class="tk-check-k">Data check</span>${counts}</div>${weakTxt}${fairTxt}</div>`;
+    const fairTxt = all && c ? (() => { const f = cs.reduce((t, x) => t * x.c.fair, 1), pay = 1 / c.dec; return `<span class="tk-fair" title="${esc(`Fair chance it hits, vig removed. The payout prices it at ${pctc(pay)}${f > pay ? ", so the price is better than fair" : f < pay - 0.005 ? `, so the book keeps about ${Math.round((1 - f / pay) * 100)}% of the value` : ""}.`)}"><b>${pctc(f)}</b> fair chance</span>`; })() : "";
+    return `<div class="tk-check"><div class="tk-check-row"><span class="tk-check-k">Data check</span>${counts}${fairTxt}</div>${weakTxt}</div>`;
   }
 
   // ================================================================ BEFORE YOU PLACE IT
@@ -1687,8 +1687,7 @@
         <span class="tk-pic" aria-hidden="true">${legPic(leg)}</span>
         <span class="tk-main">
           <span class="tk-pick">${esc(slipTitle(leg))}${inj ? ` <span class="pill ${injClass(inj.status)}" title="${esc(inj.short)}">${esc(inj.status)}</span>` : ""}${keyAbsences(leg)}</span>
-          <span class="tk-sub">${esc(leg.sportLabel || "")} · ${esc(leg.matchup || "")}</span>
-          <span class="tk-mini">${esc(leg.final ? res.label : legMini(leg, g, res))}</span>${bar}${caseLine(lc)}
+          <span class="tk-sub">${esc(leg.sportLabel || "")} · ${esc(leg.matchup || "")} · <span class="tk-mini">${esc(leg.final ? res.label : legMini(leg, g, res))}</span></span>${bar}${caseLine(lc)}
         </span>
         <span class="tk-right">
           ${res.cls === "pending" ? "" : `<span class="pill ${res.cls}">${esc(res.label)}</span>`}
@@ -1727,9 +1726,9 @@
     return `<article data-ticket="${id}" class="ticket card is-${st.cls} ${sl.id === state.active ? "is-active" : ""}">
       <header class="tk-head">
         <div class="tk-title">
-          <h3>${esc(slipLabel(sl, 90))}</h3>
+          <h3>${esc(sl.name && !AUTO.test(sl.name) ? sl.name : sl.legs.length === 1 ? "Single bet" : `${sl.legs.length}-leg parlay`)}</h3>
           <span class="pill ${st.cls}">${esc(st.title)}</span>
-          <span class="muted small">${sl.done ? `${new Date(sl.done).toLocaleDateString([], { month: "short", day: "numeric" })} · ` : ""}${sl.legs.length} ${sl.legs.length === 1 ? "leg" : "legs"}${st.live ? ` · ${st.live} live` : ""}</span>
+          ${sl.done || st.live ? `<span class="muted small">${sl.done ? new Date(sl.done).toLocaleDateString([], { month: "short", day: "numeric" }) : ""}${sl.done && st.live ? " · " : ""}${st.live ? `${st.live} live` : ""}</span>` : ""}
           ${sl.placed ? `<span class="pill oncourt">Placed at ${esc(sl.placed.book)}</span>` : ""}
         </div>
         ${win ? `<button type="button" class="tk-win" data-tk-share="${id}"><span>Won <b class="mono">${money(win.won)}</b></span><em>Share the win ›</em></button>` : ""}
@@ -1743,22 +1742,27 @@
         : `<p class="muted small tk-empty">No legs yet.</p>`}
       <footer class="tk-foot">
         ${sl.done ? `${sl.legs.length ? `<button type="button" class="btn btn-ghost btn-sm" data-tk-place="${id}">${sl.placed ? "Bet details" : "I placed this"}</button>` : ""}<button type="button" class="btn btn-ghost btn-sm" data-tk-restore="${id}">Move back to open</button>
-          <button type="button" class="link-btn danger-link" data-tk-del="${id}">Delete</button><span class="tk-spacer"></span>
-          ${sl.legs.length ? `${postBtn(sl)}<button type="button" class="link-btn" data-tk-share="${id}">Share</button>` : ""}` : `
+          <span class="tk-spacer"></span>
+          ${sl.legs.length ? `${postBtn(sl)}<button type="button" class="link-btn" data-tk-share="${id}">Share</button>` : ""}
+          ${moreMenu(`<button type="button" class="danger-link" data-tk-del="${id}">Delete</button>`)}` : `
         ${sl.legs.length ? `<button type="button" class="btn btn-sm" data-tk-place="${id}">${sl.placed ? "Bet details" : "Place it"}</button>` : ""}
-        ${sl.placed ? "" : sl.id === state.active ? `<button type="button" class="btn ${sl.legs.length ? "btn-ghost" : ""} btn-sm" data-tk-add="${id}">+ Add legs</button>${sl.legs.length ? `<button type="button" class="btn btn-ghost btn-sm" data-bookmark>Bookmark</button>` : ""}`
+        ${sl.placed ? "" : sl.id === state.active ? `<button type="button" class="btn ${sl.legs.length ? "btn-ghost" : ""} btn-sm" data-tk-add="${id}">+ Add legs</button>`
           : `<button type="button" class="btn btn-ghost btn-sm" data-tk-work="${id}">Work on this</button>`}
         <button type="button" class="btn btn-ghost btn-sm" data-tk-edit="${id}" aria-pressed="${editing}">${editing ? "Done" : "Edit"}</button>
         ${editing ? `<label class="tk-stake"><span class="muted small">Stake</span><input class="input stake" data-tk-stake="${id}" value="${sl.stake}" inputmode="decimal"></label>
           <button type="button" class="link-btn" data-tk-rename="${id}">Rename</button>` : ""}
         <span class="tk-spacer"></span>
-        ${sl.legs.length ? `${postBtn(sl)}<button type="button" class="link-btn" data-tk-share="${id}">Share</button>
-        <button type="button" class="link-btn" data-tk-done="${id}">Move to history</button>` : ""}
-        <button type="button" class="link-btn danger-link" data-tk-del="${id}">Delete</button>`}
+        ${sl.legs.length ? `${postBtn(sl)}<button type="button" class="link-btn" data-tk-share="${id}">Share</button>` : ""}
+        ${moreMenu(`${!sl.placed && sl.id === state.active && sl.legs.length ? `<button type="button" data-bookmark>Bookmark for later</button>` : ""}${sl.legs.length ? `<button type="button" data-tk-done="${id}">Move to history</button>` : ""}<button type="button" class="danger-link" data-tk-del="${id}">Delete</button>`)}`}
       </footer>
     </article>`;
   }
 
+  // the actions people rarely need, behind ⋯
+  const moreMenu = (inner) => `<details class="tk-more"><summary class="icon-btn" aria-label="More actions">⋯</summary><div class="tk-menu card">${inner}</div></details>`;
+  document.addEventListener("click", (e) => {
+    document.querySelectorAll(".tk-more[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".tk-menu button")) d.open = false; });
+  });
   // Post to Social, or a link to it once posted
   const postBtn = (sl) => (!soc.on ? "" : sl.posted ? `<a class="link-btn" href="#social">Posted ✓</a>` : `<button type="button" class="link-btn" data-tk-post="${esc(sl.id)}">Post</button>`);
   function renderTrack() {
@@ -1775,7 +1779,7 @@
     const done = openAll.filter(isSettled), cur = state.slip;
     const sec = (title, list, note = "") => list.length ? `<h2 class="tk-sec">${title}${note ? ` <span class="muted small">${note}</span>` : ""}</h2>${list.map(ticketHTML).join("")}` : "";
     $("#tickets").innerHTML = (done.length ? `<div class="tk-clear card"><span>${done.length === 1 ? `${esc(done[0].name)} is finished.` : `${done.length} parlays are finished.`}</span><button type="button" class="btn btn-sm" data-done-all>Move to history</button></div>` : "")
-      + (openAll.includes(cur) ? `<h2 class="tk-sec">Building now</h2>${ticketHTML(cur)}` : "")   // a blank parlay waiting for picks isn't shown
+      + (openAll.includes(cur) ? `${openAll.some((sl) => sl !== cur) ? `<h2 class="tk-sec">Building now</h2>` : ""}${ticketHTML(cur)}` : "")   // a blank parlay waiting for picks isn't shown
       + sec("Placed", openAll.filter((sl) => sl.placed), "bets you placed, followed live")
       + sec("Bookmarked", openAll.filter((sl) => sl !== cur && !sl.placed), "saved for later");
   }
@@ -3384,7 +3388,7 @@
       : view === "story" ? `<div class="ph-row"><button type="button" class="btn btn-ghost btn-sm" data-back>‹ Back</button></div>`
       : view === "track"
       ? `<div class="ph-row"><h1 class="h-page">My Parlays</h1>
-          ${allLegs().length && lastUpdate ? `<span class="live-pill" data-state="${anyLive ? "live" : ""}"><span class="live-dot"></span>${anyLive ? "Live" : "Updated"} ${lastUpdate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>` : ""}
+          ${allLegs().length && lastUpdate && anyLive ? `<span class="live-pill" data-state="${anyLive ? "live" : ""}"><span class="live-dot"></span>${anyLive ? "Live" : "Updated"} ${lastUpdate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>` : ""}
           <span class="ph-new"><button type="button" class="btn btn-ghost btn-sm" data-slip-in>Copy a slip in</button><button type="button" class="btn btn-sm" data-slip-add>+ New parlay</button></span></div>
          <div class="head-row"><div class="seg" role="tablist" aria-label="Parlays">${[["open", "Open"], ["history", "History"]].map(([k, l]) => `<button type="button" role="tab" data-ptab="${k}" aria-selected="${ui.tab === k}">${l}</button>`).join("")}</div></div>`
       : `<div class="ph-row"><span class="ph-logo"><img src="${esc(sport.logo)}" alt=""></span><h1 class="h-page">${esc(sport.label)}</h1>
