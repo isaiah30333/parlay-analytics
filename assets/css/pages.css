@@ -387,8 +387,78 @@ input[type="date"].input { color-scheme: inherit; }
 .pt-name { font-weight: 600; font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pt-meta { font-size: .72rem; color: var(--text-muted); }
 
-.player-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin-top: 8px; }
-.player-controls .fld { min-width: 200px; }
+.player-controls { display: flex; gap: 10px 14px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.pl-line-k { font-size: .8rem; font-weight: 600; color: var(--text-muted); }
+
+/* ---------- tap buttons instead of drop-downs (choiceHTML), and a − / + line box ---------- */
+.choice { display: flex; gap: 6px; flex-wrap: wrap; }
+.choice-b { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font-size: .86rem; font-weight: 500; line-height: 1.2; cursor: pointer; white-space: nowrap; transition: border-color .15s, background .15s, color .15s; }
+.choice-b:hover { border-color: var(--accent); color: var(--accent); }
+.choice-b[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+/* a long row scrolls sideways instead of wrapping, like a sportsbook's tabs */
+.choice.tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; scroll-snap-type: x proximity; mask-image: linear-gradient(90deg, #000 92%, transparent); }
+.choice.tabs::-webkit-scrollbar { display: none; }
+.choice.tabs .choice-b { scroll-snap-align: start; }
+/* a segmented control: joined buttons */
+.choice.seg { gap: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; border: 1px solid var(--border-strong); border-radius: 999px; padding: 3px; width: max-content; max-width: 100%; background: var(--surface); }
+.choice.seg::-webkit-scrollbar { display: none; }
+.choice.seg .choice-b { border: 0; background: none; padding: 7px 14px; }
+.choice.seg .choice-b[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.stepper { display: inline-flex; align-items: stretch; border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.stepper .input { width: 84px; border: 0; border-radius: 0; text-align: center; font-family: var(--font-mono); font-weight: 600; background: none; box-shadow: none; }
+.step-b { width: 40px; border: 0; background: var(--bg-subtle); color: var(--text); font-size: 1.15rem; font-weight: 600; cursor: pointer; }
+.step-b:hover { background: var(--hover-fill); color: var(--accent); }
+.fld .choice, .fld .stepper { margin-top: 2px; }
+.editor-row .fld { min-width: 0; }
+.editor-row .fld.wide { grid-column: 1 / -1; }
+/* a builder form shows every choice at once (no hidden ones off to the side) */
+.editor .choice.tabs, .tk-edit .choice.tabs { flex-wrap: wrap; overflow: visible; mask-image: none; }
+.tk-edit .fld.wide { grid-column: 1 / -1; flex-basis: 100%; min-width: 0; }
+
+/* ---------- player page: stat tabs, place it, ranges, splits, every stat ---------- */
+.pl-tabs { margin-top: 16px; }
+.pl-place { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-top: 14px; padding: 12px 14px; }
+.pl-next { display: grid; gap: 2px; }
+.pl-next b { display: inline-flex; align-items: center; gap: 6px; }
+.pl-next img { width: 20px; height: 20px; object-fit: contain; }
+.pl-sides { display: flex; gap: 8px; flex-wrap: wrap; }
+.pl-side { display: grid; justify-items: center; gap: 0; min-width: 104px; padding: 8px 16px; line-height: 1.2; }
+.pl-side span { font-size: .76rem; font-weight: 500; opacity: .85; }
+.pl-side b { font-size: 1.02rem; }
+.pl-nonext { margin: 14px 0 0; }
+.pl-ranges { margin-top: 16px; }
+.stat-tile.is-good .st-v { color: var(--up); }
+.stat-tile.is-bad .st-v { color: var(--down); }
+.bar-v { position: absolute; left: 0; right: 0; text-align: center; font-size: .68rem; color: var(--text-muted); padding-bottom: 3px; pointer-events: none; z-index: 1; }
+#teamsView { grid-template-columns: minmax(0, 1fr); }
+.stepper .input::placeholder { color: var(--text); opacity: 1; }
+.plot { overflow: visible; }
+.chart-card.is-dense .bar-v { display: none; }
+.chart-card.is-dense .bar-x { font-size: .56rem; overflow: hidden; }
+.sp-card { margin-top: 12px; padding: 14px 18px; display: grid; gap: 10px; }
+.sp-card h3 { margin: 0 0 2px; font-size: 1rem; }
+.sp-card h3 .muted, .chart-head .muted { font-weight: 400; margin-left: 6px; }
+.sp-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: center; gap: 12px; font-size: .86rem; }
+.sp-k { color: var(--text-muted); }
+.sp-bar { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--down) 35%, transparent); overflow: hidden; }
+.sp-bar i { display: block; height: 100%; border-radius: 4px; background: var(--up); }
+.sp-v { font-size: .8rem; white-space: nowrap; }
+.pl-h { margin: 22px 0 10px; font-size: 1rem; }
+.pl-h .muted { font-weight: 400; margin-left: 4px; }
+.gl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.gl { display: grid; gap: 2px; padding: 12px 14px 10px; text-align: left; color: var(--text); cursor: pointer; font: inherit; }
+.gl:hover { border-color: var(--accent); }
+.gl[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.gl-k { font-size: .78rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-v { font-family: var(--font-heading); font-size: 1.45rem; font-weight: 600; line-height: 1.1; }
+.gl-sub { display: flex; gap: 6px; align-items: baseline; font-size: .72rem; }
+.gl-tr { font-weight: 600; }
+.gl-tr.up { color: var(--up); }
+.gl-tr.down { color: var(--down); }
+.gl-spark { display: flex; align-items: flex-end; gap: 2px; height: 26px; margin-top: 6px; }
+.gl-spark i { flex: 1; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.gl[aria-pressed="true"] .gl-spark i { background: var(--accent); }
+@media (max-width: 560px) { .pl-place { padding: 10px 12px; } .pl-sides { width: 100%; } .pl-side { flex: 1; } .sp-row { grid-template-columns: 70px minmax(0, 1fr) auto; } }
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
 @media (max-width: 700px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .stat-tile { padding: 14px 16px; display: grid; gap: 2px; }

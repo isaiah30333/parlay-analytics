@@ -1203,6 +1203,24 @@
     return html || `<p class="muted small pad">No players match "${esc(board.pq)}".</p>`;
   }
 
+  // ---- tap buttons instead of drop-downs (like FanDuel's tabs): a row of choices, the picked one pressed.
+  // attrs are the same data attributes a drop-down had (data-d="side", data-le="side" data-leg="…"), so onField handles both.
+  function choiceHTML(attrs, arr, val, cls = "") {
+    return `<div class="choice ${cls}" role="group">${arr.map(([v, l]) =>
+      `<button type="button" class="choice-b" data-choice ${attrs} data-value="${esc(v)}" aria-pressed="${String(v) === String(val)}">${esc(l)}</button>`).join("")}</div>`;
+  }
+  // a number box with − and + on either side (lines move by 1, or 5 once they're 100 or more)
+  const stepperHTML = (input) => `<span class="stepper"><button type="button" class="step-b" data-step="-1" aria-label="Lower">−</button>${input}<button type="button" class="step-b" data-step="1" aria-label="Higher">+</button></span>`;
+  function stepLine(b) {
+    const inp = b.parentNode.querySelector("input");
+    if (!inp) return;
+    const cur = parseFloat(inp.value !== "" ? inp.value : inp.placeholder);
+    const v = isFinite(cur) ? cur : 0, step = Math.abs(v) >= 100 ? 5 : 1;
+    inp.value = String(Math.round((v + Number(b.dataset.step) * step) * 10) / 10);
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+    inp.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
   function editorHTML(m) {
     const d = board.draft;
     const fam = FAMILIES[curSport().family];
@@ -1210,11 +1228,14 @@
     const field = (label, inner, wide) => `<label class="fld ${wide ? "wide" : ""}"><span>${label}</span>${inner}</label>`;
     const sel = (name, arr, val) => `<select class="input" data-d="${name}">${opts(arr, val)}</select>`;
     const inp = (name, val, ph, mode = "decimal") => `<input class="input" data-d="${name}" value="${esc(val)}" placeholder="${ph}" inputmode="${mode}" autocomplete="off">`;
+    // a few choices: tap buttons, not a drop-down (a div, not a label: a label would press its first button)
+    const group = (label, inner, wide) => `<div class="fld ${wide ? "wide" : ""}"><span>${label}</span>${inner}</div>`;
+    const pickOne = (name, arr, val, cls) => choiceHTML(`data-d="${name}"`, arr, val, cls);
     const pr = d.market === "prop" ? propOf(fam, d.stat) : null;
-    const betField = field("Bet", sel("market", marketsFor(m), d.market));
+    const betField = group("Bet", pickOne("market", marketsFor(m), d.market, "tabs"), true);
     let f = "";
 
-    if (m.kind === "team" && ["ml", "spread", "teamTotal"].includes(d.market)) f += field("Team", sel("pick", m.teams.map((t) => [t.id, t.name]), d.pick));
+    if (m.kind === "team" && ["ml", "spread", "teamTotal"].includes(d.market)) f += group("Team", pickOne("pick", m.teams.map((t) => [t.id, t.name]), d.pick));
     let pre = "";
     if (d.market === "prop") {
       pre = `<div class="ed-label">Player</div>` + pickerHTML(m);
@@ -1226,17 +1247,17 @@
           `<button type="button" class="chip-btn" data-act="stat" data-stat="${p.k}" aria-pressed="${p.k === d.stat}">${esc(p.label)}${book?.[p.k] && !p.yes ? ` <b class="mono">${book[p.k].line}</b>` : ""}</button>`).join("")}</div>`;
       }
     }
-    if (m.kind === "fight" && d.market === "winner") f += field("Fighter", sel("pick", m.fighters.map((x) => [x.id, x.name]), d.pick));
-    if (m.kind === "tennis" && d.market === "winner") f += field("Player", sel("pick", m.players.map((x) => [x.id, x.name]), d.pick));
+    if (m.kind === "fight" && d.market === "winner") f += group("Fighter", pickOne("pick", m.fighters.map((x) => [x.id, x.name]), d.pick));
+    if (m.kind === "tennis" && d.market === "winner") f += group("Player", pickOne("pick", m.players.map((x) => [x.id, x.name]), d.pick));
     if (m.kind === "field") {
       f += field(m.unit === "golf" ? "Golfer" : "Driver", sel("pick", m.entrants.map((x) => [x.id, x.name]), d.pick), true);
-      if (d.market === "top") f += field("Finish", sel("line", [[3, "Top 3"], [5, "Top 5"], [10, "Top 10"], [20, "Top 20"]], d.line));
+      if (d.market === "top") f += group("Finish", pickOne("line", [[3, "Top 3"], [5, "Top 5"], [10, "Top 10"], [20, "Top 20"]], d.line));
     }
     const needsSide = ["total", "teamTotal", "rounds", "games"].includes(d.market) || (d.market === "prop" && !pr?.yes);
-    if (needsSide) f += field("Over / under", sel("side", [["over", "Over"], ["under", "Under"]], d.side));
-    if (d.market === "distance") f += field("Pick", sel("side", [["yes", "Yes, goes the distance"], ["no", "No, ends early"]], d.side));
+    if (needsSide) f += group("Over / under", pickOne("side", [["over", "Over"], ["under", "Under"]], d.side));
+    if (d.market === "distance") f += group("Pick", pickOne("side", [["yes", "Goes the distance"], ["no", "Ends early"]], d.side));
     const needsLine = ["spread", "total", "teamTotal", "rounds", "games"].includes(d.market) || (d.market === "prop" && !pr?.yes);
-    if (needsLine) f += field("Line", inp("line", d.line, d.market === "spread" ? "-3.5" : "4.5"));
+    if (needsLine) f += group("Line", stepperHTML(inp("line", d.line, d.market === "spread" ? "-3.5" : "4.5")));
     f += field("Odds <em>(optional)</em>", inp("odds", d.odds, "-110", "text"));
 
     const bl = d.market === "prop" ? bookFor(m, d.player)?.[d.stat] : null;
@@ -1425,18 +1446,18 @@
     const pr = leg.market === "prop" ? propOf(fam, leg.stat) : null;
     const id = esc(leg.id);
     const f = [];
-    const opts = (arr, v) => arr.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("");
     if (leg.market === "prop" && fam) {
       // older legs didn't save the player's position: offer every stat for them
       let list = leg.pos ? propsFor(fam, leg.pos, null) : fam.props;
       if (!list.some((x) => x.k === leg.stat)) list = [propOf(fam, leg.stat), ...list].filter(Boolean);
-      f.push(`<label class="fld"><span>Stat</span><select class="input" data-le="stat" data-leg="${id}">${opts(list.map((x) => [x.k, x.label]), leg.stat)}</select></label>`);
+      f.push(`<div class="fld wide"><span>Stat</span>${choiceHTML(`data-le="stat" data-leg="${id}"`, list.map((x) => [x.k, x.label]), leg.stat, "tabs")}</div>`);
     }
     const ou = ["total", "teamTotal", "rounds", "games"].includes(leg.market) || (leg.market === "prop" && !pr?.yes);
-    if (ou) f.push(`<label class="fld"><span>Over / under</span><select class="input" data-le="side" data-leg="${id}">${opts([["over", "Over"], ["under", "Under"]], leg.side || "over")}</select></label>`);
-    if (leg.market === "distance") f.push(`<label class="fld"><span>Pick</span><select class="input" data-le="side" data-leg="${id}">${opts([["yes", "Goes the distance"], ["no", "Ends early"]], leg.side)}</select></label>`);
-    if (leg.market === "top") f.push(`<label class="fld"><span>Finish</span><select class="input" data-le="line" data-leg="${id}">${opts([[3, "Top 3"], [5, "Top 5"], [10, "Top 10"], [20, "Top 20"]], leg.line)}</select></label>`);
-    else if (leg.market === "spread" || ou) f.push(`<label class="fld"><span>Line</span><input class="input" data-le="line" data-leg="${id}" value="${esc(leg.line ?? "")}" inputmode="decimal" autocomplete="off"></label>`);
+    const le = (k) => `data-le="${k}" data-leg="${id}"`;
+    if (ou) f.push(`<div class="fld"><span>Over / under</span>${choiceHTML(le("side"), [["over", "Over"], ["under", "Under"]], leg.side || "over")}</div>`);
+    if (leg.market === "distance") f.push(`<div class="fld"><span>Pick</span>${choiceHTML(le("side"), [["yes", "Goes the distance"], ["no", "Ends early"]], leg.side)}</div>`);
+    if (leg.market === "top") f.push(`<div class="fld"><span>Finish</span>${choiceHTML(le("line"), [[3, "Top 3"], [5, "Top 5"], [10, "Top 10"], [20, "Top 20"]], leg.line)}</div>`);
+    else if (leg.market === "spread" || ou) f.push(`<div class="fld"><span>Line</span>${stepperHTML(`<input class="input" ${le("line")} value="${esc(leg.line ?? "")}" inputmode="decimal" autocomplete="off" aria-label="Line">`)}</div>`);
     f.push(`<label class="fld"><span>Odds</span><input class="input" data-le="odds" data-leg="${id}" value="${esc(fmtOdds(leg.odds))}" placeholder="-110" autocomplete="off"></label>`);
     const swapLabel = leg.market === "prop" ? "Switch player" : leg.kind === "team" ? "Change bet" : "Change pick";
     return `<div class="tk-edit">${f.join("")}
@@ -1928,7 +1949,7 @@
   // ================================================================ TEAMS
   // Standings -> team page (full schedule + roster) -> player page (game log + hit rate).
   const WEB = "https://site.web.api.espn.com/apis/common/v3/sports/";
-  const tm = { sport: board.sport, league: 0, mode: "list", teamId: null, playerId: null, tab: "schedule", stat: "", line: "", all: false, q: "" };
+  const tm = { sport: board.sport, league: 0, mode: "list", teamId: null, playerId: null, tab: "schedule", stat: "", line: "", all: false, q: "", range: "10" };
   const tmSport = () => window.sportByKey(tm.sport) || window.sportByKey("nba");
   const tmPath = () => { const s = tmSport(); return s.leagues ? (s.leagues[tm.league] || s.leagues[0]).path : s.path; };
   const tmLabel = () => { const s = tmSport(); return s.leagues ? (s.leagues[tm.league] || s.leagues[0]).label : s.label; };
@@ -2358,7 +2379,7 @@
     const a10 = avg(r.rows.slice(0, 10));
     const typed = parseFloat(tm.line);
     const line = prop?.yes ? 0.5 : isFinite(typed) ? typed : defaultLine(a10);
-    return { ...r, fam, props, prop, val, avg, a10, line };
+    return { ...r, fam, props, prop, val, avg, a10, line, sumOf };
   }
 
   function playerPageHTML() {
@@ -2379,15 +2400,11 @@
     if (pd.err) controls = `<p class="muted pad">Couldn't load this player's games.</p>`;
     else if (!pd.rows) controls = `<p class="muted pad">Loading game log…</p>`;
     else if (pd.prop) controls = `
-      <div class="player-controls">
-        <label class="fld"><span>Stat</span><select class="input" data-tm="stat">${pd.props.map((p) => `<option value="${p.k}" ${p === pd.prop ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select></label>
-        ${pd.prop.yes ? "" : `<label class="fld"><span>Line (over)</span><input class="input" data-tm="line" value="${esc(tm.line)}" placeholder="${defaultLine(pd.a10)}" inputmode="decimal" autocomplete="off"></label>`}
-      </div>`;
+      <div class="pl-tabs" role="group" aria-label="Stat">${choiceHTML('data-tm="stat"', pd.props.map((p) => [p.k, p.label]), pd.prop.k, "tabs")}</div>
+      ${pd.prop.yes ? "" : `<div class="player-controls"><span class="pl-line-k">Line</span>${stepperHTML(`<input class="input" data-tm="line" value="${esc(tm.line)}" placeholder="${defaultLine(pd.a10)}" inputmode="decimal" autocomplete="off" aria-label="Line">`)}
+        <span class="muted small">Set it to your sportsbook's line. Everything below updates.</span></div>`}`;
     tm.next = team?.id && s0(tm.sport).kind === "team" ? nextGameOf(path, team.id) : null;
-    const nx = tm.next;
-    const build = nx ? `<div class="pl-build"><button type="button" class="btn" data-build-player>Build a bet on ${esc(a?.displayName?.split(" ").slice(-1)[0] || "this player")} ›</button>
-      <span class="muted small">Next game: ${nx.vs} ${nx.opp ? `<img src="${esc(nx.logo)}" alt="">${esc(nx.opp)}` : ""}, ${esc(fmtWhen(nx.date))}</span></div>` : "";
-    return crumb + head + build + controls + `<div id="playerBody"></div>`;
+    return crumb + head + controls + `<div id="playerBody"></div>`;
   }
   const s0 = (k) => window.sportByKey(k) || {};
   // the team's next game that hasn't started (for Build a bet on the player page)
@@ -2400,12 +2417,11 @@
     const c = ev.competitions[0], me = c.competitors.find((x) => String(x.team?.id ?? x.id) === String(teamId)), op = c.competitors.find((x) => x !== me);
     return { id: String(ev.id), date: ev.date, vs: me?.homeAway === "home" ? "vs" : "at", opp: op?.team?.abbreviation || "", logo: op?.team?.logos?.[0]?.href || op?.team?.logo || "" };
   }
-  function buildFromPlayer() {
+  function buildFromPlayer(side = "over") {
     const nx = tm.next, pd = playerData();
     if (!nx) return;
-    const typed = parseFloat(tm.line);
-    const line = pd.prop && !pd.prop.yes && isFinite(typed) ? typed : "";
-    openBuild([tm.sport, tmPath(), nx.id, apiDate(ymdLocal(new Date(nx.date))), tm.playerId, pd.prop?.k || "", "over", line].join("|"));
+    const line = pd.prop && !pd.prop.yes ? pd.line : "";
+    openBuild([tm.sport, tmPath(), nx.id, apiDate(ymdLocal(new Date(nx.date))), tm.playerId, pd.prop?.k || "", side === "under" ? "under" : "over", line].join("|"));
   }
 
   function renderPlayerStats() {
@@ -2413,36 +2429,82 @@
     if (!el) return;
     const pd = playerData();
     if (!pd.rows) { el.innerHTML = ""; return; }
-    const { rows, prop, val, avg, line, names, labels } = pd;
+    const { rows, prop, val, avg, line, names, labels, props, sumOf } = pd;
     if (!prop || !rows.length) { el.innerHTML = `<p class="muted pad">No games logged for this player yet.</p>`; return; }
-    const last10 = rows.slice(0, 10), last5 = rows.slice(0, 5), season = rows.filter((r) => !r.prev);
-    const hits = (arr) => arr.filter((r) => val(r) > line).length;
+    const last10 = rows.slice(0, 10), season = rows.filter((r) => !r.prev), thisYear = season.length ? season : rows;
+    const over = (r) => val(r) > line, hits = (arr) => arr.filter(over).length;
     const lineTxt = prop.yes ? "1 or more" : `over ${line}`;
-    const tile = (k, v, sub) => `<div class="stat-tile card"><span class="st-k">${k}</span><span class="st-v mono">${v}</span>${sub ? `<span class="st-sub muted small">${sub}</span>` : ""}</div>`;
-    const tiles = `<div class="tiles">
-      ${tile(`Hit rate, last ${last10.length}`, `${hits(last10)}/${last10.length}`, `${Math.round((hits(last10) / last10.length) * 100)}% ${lineTxt}`)}
-      ${tile(`Last ${last5.length}`, `${hits(last5)}/${last5.length}`, lineTxt)}
-      ${tile(`Avg, last ${last10.length}`, avg(last10), esc(prop.label.toLowerCase()))}
-      ${tile("Season avg", season.length ? avg(season) : "–", season.length ? `${season.length} games` : "no games yet this season")}
-    </div>`;
-
-    // bar chart: last 10 games, oldest on the left, dashed line = the bet line
-    const games = last10.slice().reverse();
-    const vmax = Math.max(line, ...games.map(val), 1) * 1.15;
+    const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
     const fmtD = (r) => new Date(r.date).toLocaleDateString([], { month: "short", day: "numeric" });
+    const nx = tm.next;
+
+    // which games: last 5, 10, 20, this season, or against the next opponent
+    const vsOpp = nx?.opp ? rows.filter((r) => r.opp.abbreviation === nx.opp) : [];
+    const RANGES = [["5", "Last 5"], ["10", "Last 10"], ["20", "Last 20"], ["season", "This season"], ...(vsOpp.length ? [["opp", `vs ${nx.opp}`]] : [])];
+    const range = RANGES.some(([k]) => k === tm.range) ? tm.range : "10";
+    const pick = range === "season" ? thisYear : range === "opp" ? vsOpp : rows.slice(0, Number(range));
+    const rLabel = RANGES.find(([k]) => k === range)[1];
+
+    // one tap to put it in a parlay, FanDuel style
+    const who = esc((load(urls.athlete(tmPath(), tm.playerId)).data?.athlete?.displayName || "").split(" ").slice(-1)[0] || "Player");
+    const place = nx ? `<div class="pl-place card"><div class="pl-next"><span class="muted small">Next game</span><b>${nx.vs} ${nx.opp ? `<img src="${esc(nx.logo)}" alt="">${esc(nx.opp)}` : ""}</b><span class="muted small">${esc(fmtWhen(nx.date))}</span></div>
+        <div class="pl-sides">${prop.yes
+          ? `<button type="button" class="btn pl-side" data-build-player data-side="over"><span>${who} ${esc(prop.label.toLowerCase())}</span><b>Add to parlay</b></button>`
+          : `<button type="button" class="btn pl-side" data-build-player data-side="over"><span>Over</span><b class="mono">${line}</b></button><button type="button" class="btn btn-ghost pl-side" data-build-player data-side="under"><span>Under</span><b class="mono">${line}</b></button>`}</div></div>`
+      : `<p class="muted small pl-nonext">No upcoming game on the schedule yet, so there's nothing to add to a parlay.</p>`;
+
+    // a streak: how many games in a row went the same way
+    let streak = 0;
+    for (const r of rows) { if (over(r) === over(rows[0])) streak++; else break; }
+    const streakTxt = streak > 1 ? `${streak} ${over(rows[0]) ? (prop.yes ? "games with one" : "overs") : prop.yes ? "games without" : "unders"} in a row` : over(rows[0]) ? "Hit last game" : "Missed last game";
+    const tile = (k, v, sub, cls = "") => `<div class="stat-tile card ${cls}"><span class="st-k">${k}</span><span class="st-v mono">${v}</span>${sub ? `<span class="st-sub muted small">${sub}</span>` : ""}</div>`;
+    const hr = pct(hits(pick), pick.length);
+    const tiles = `<div class="tiles">
+      ${tile(`Hit rate · ${esc(rLabel)}`, `${hits(pick)}/${pick.length}`, `${hr}% ${lineTxt}`, hr >= 60 ? "is-good" : hr <= 40 ? "is-bad" : "")}
+      ${tile(`Average · ${esc(rLabel)}`, avg(pick) ?? "–", esc(prop.label.toLowerCase()))}
+      ${tile("Season average", season.length ? avg(season) : "–", season.length ? `${season.length} games` : "no games yet this season")}
+      ${tile("Streak", streak, esc(streakTxt), over(rows[0]) ? "is-good" : "is-bad")}
+    </div>`;
+    const ranges = `<div class="pl-ranges">${choiceHTML('data-tm="range"', RANGES, range, "seg")}</div>`;
+
+    // bar chart, oldest on the left; dashed line = the bet line
+    const games = pick.slice(0, 30).reverse();
+    const vmax = Math.max(line, ...games.map(val), 1) * 1.15;
     const bars = games.map((r) => {
       const v = val(r);
       const cls = v > line ? "over" : v < line ? "under" : "push";
       const tip = `${fmtD(r)} ${r.atVs} ${r.opp.abbreviation || ""}: ${v} (${cls === "over" ? "over" : cls === "under" ? "under" : "on"} ${prop.yes ? "1+" : line})`;
       return `<div class="bar-col" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip)}">
-        <div class="plot"><div class="bar ${cls}" style="height:${v > 0 ? Math.max((v / vmax) * 100, 2) : 0}%"></div><div class="bline" style="bottom:${(line / vmax) * 100}%"></div></div>
+        <div class="plot"><span class="bar-v mono" style="bottom:${v > 0 ? Math.max((v / vmax) * 100, 2) : 0}%">${v}</span><div class="bar ${cls}" style="height:${v > 0 ? Math.max((v / vmax) * 100, 2) : 0}%"></div><div class="bline" style="bottom:${(line / vmax) * 100}%"></div></div>
         <span class="bar-x mono">${esc(r.opp.abbreviation || "")}</span></div>`;
     }).join("");
-    const chart = `<div class="chart-card card">
-      <div class="chart-head"><h3>${esc(prop.label)}, last ${games.length} games</h3>
+    const chart = `<div class="chart-card card${games.length > 15 ? " is-dense" : ""}">
+      <div class="chart-head"><h3>${esc(prop.label)} · ${esc(rLabel)}${pick.length > games.length ? ` (latest ${games.length})` : ""}</h3>
         <span class="chart-key small"><i class="k-over"></i>Over ${prop.yes ? "0.5" : line}<i class="k-under"></i>Under</span></div>
       <div class="chart" style="grid-template-columns:repeat(${games.length},minmax(0,1fr))">${bars}</div>
     </div>`;
+
+    // splits: home and away, in wins and losses, against the next opponent
+    const split = (name, arr) => (arr.length ? `<div class="sp-row"><span class="sp-k">${name}</span><span class="sp-bar" aria-hidden="true"><i style="width:${pct(hits(arr), arr.length)}%"></i></span>
+      <span class="sp-v mono"><b>${hits(arr)}/${arr.length}</b> · avg ${avg(arr)}</span></div>` : "");
+    const splits = `<div class="card sp-card"><h3>Splits <span class="muted small">this season · ${esc(lineTxt)}</span></h3>
+      ${split("Home", thisYear.filter((r) => r.atVs === "vs"))}${split("Away", thisYear.filter((r) => r.atVs === "@"))}
+      ${split("In wins", thisYear.filter((r) => /^W/.test(r.result)))}${split("In losses", thisYear.filter((r) => /^L/.test(r.result)))}
+      ${vsOpp.length ? split(`vs ${esc(nx.opp)}`, vsOpp) : ""}</div>`;
+
+    // every stat at a glance: tap one to switch to it
+    const glance = `<h3 class="pl-h">Every stat at a glance <span class="muted small">last 10 games</span></h3><div class="gl-grid">${props.map((p) => {
+      const vs = last10.map((r) => sumOf(p, r)), sv = thisYear.map((r) => sumOf(p, r));
+      const a10 = vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : 0, aS = sv.length ? sv.reduce((a, b) => a + b, 0) / sv.length : 0;
+      const a5 = vs.slice(0, 5).reduce((a, b) => a + b, 0) / Math.max(1, Math.min(5, vs.length));
+      const trend = aS > 0 && a5 >= aS * 1.15 ? `<span class="gl-tr up">▲ hot</span>` : aS > 0 && a5 <= aS * 0.85 ? `<span class="gl-tr down">▼ cold</span>` : "";
+      const mx = Math.max(...vs, 1);
+      const spark = vs.slice().reverse().map((v) => `<i style="height:${Math.max((v / mx) * 100, v > 0 ? 8 : 3)}%"></i>`).join("");
+      const big = p.yes ? `${vs.filter((v) => v > 0).length}/${vs.length}` : (+a10.toFixed(1)).toString();
+      return `<button type="button" class="gl card" data-choice data-tm="stat" data-value="${esc(p.k)}" aria-pressed="${p === prop}">
+        <span class="gl-k">${esc(p.label)}</span><span class="gl-v mono">${big}</span>
+        <span class="gl-sub muted">${p.yes ? "games with one" : `season ${(+aS.toFixed(1))}`}${trend}</span><span class="gl-spark" aria-hidden="true">${spark}</span></button>`;
+    }).join("")}</div>`;
 
     // game log table
     const HIDE = /Pct$|^avg|ERA$|production|avgGameScore|yardsPer|QBRating|adjQBR|ytd|gameStarted/i;
@@ -2464,7 +2526,7 @@
       <tbody>${body}</tbody></table></div>
       ${rows.length > 10 ? `<button type="button" class="btn btn-ghost btn-sm" data-tm-all>${tm.all ? "Show last 10" : `Show all ${rows.length} games`}</button>` : ""}
     </div>`;
-    el.innerHTML = tiles + chart + table;
+    el.innerHTML = place + ranges + tiles + chart + splits + glance + `<h3 class="pl-h">Game log</h3>` + table;
   }
 
   // compact "last 10" strip shown in the bet editor once a player is picked
@@ -3346,6 +3408,8 @@
       if (card && !e.target.closest("a, input, select, label, .editor")) nav(card.dataset.open);
       return;
     }
+    if (t.hasAttribute("data-choice")) { if (t.getAttribute("aria-pressed") !== "true") onField({ dataset: t.dataset, value: t.dataset.value, tagName: "BUTTON" }); return; }
+    if (t.dataset.step) return stepLine(t);
     if (t.dataset.view) return setView(t.dataset.view);
     if (t.hasAttribute("data-back")) return history.length > 1 ? history.back() : nav("#home");
     if (t.dataset.teamLink) {
@@ -3355,7 +3419,7 @@
       return go("team", sk, leagueIdx(sp, path), id);
     }
     if (t.dataset.build) return openBuild(t.dataset.build);
-    if (t.hasAttribute("data-build-player")) return buildFromPlayer();
+    if (t.hasAttribute("data-build-player")) return buildFromPlayer(t.dataset.side);
     if (t.dataset.playerLink) {
       const [sk, path, id, stat, line] = t.dataset.playerLink.split("|");
       return go("player", sk, leagueIdx(window.sportByKey(sk), path), id, { stat: stat || "", line: line || "" });
@@ -3497,8 +3561,9 @@
     }
   });
 
-  document.addEventListener("change", (e) => {
-    const t = e.target;
+  // a drop-down's change, or a tap on one of the buttons that replaced it (choiceHTML): same handling
+  document.addEventListener("change", (e) => onField(e.target));
+  function onField(t) {
     if (t.id === "keyOnly") {
       news.keyOnly = t.checked;
       const sp = window.sportByKey(news.sport);
@@ -3507,6 +3572,7 @@
       return;
     }
     if (t.dataset.tm === "stat") { tm.stat = t.value; tm.line = ""; return renderTeams(); }
+    if (t.dataset.tm === "range") { tm.range = t.value; return renderPlayerStats(); }
     if (t.id === "boardDate" && t.value) { board.date = t.value < ymdLocal() ? ymdLocal() : t.value; board.auto = false; return loadBoard(); }
     if (t.dataset.d && board.draft) {
       const k = t.dataset.d;
@@ -3554,7 +3620,7 @@
       save(); renderAll();
       return;
     }
-  });
+ }
 
   document.addEventListener("input", (e) => {
     const t = e.target;
