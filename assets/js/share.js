@@ -42,7 +42,7 @@ window.PAShare = function (S) {
     const c = slipPrice(sl), st = slipStatus(sl.legs);
     const w = winOf(sl), n = `${sl.legs.length}-leg${sl.legs.length === 1 ? " bet" : " parlay"}`;
     const lines = [w ? (stake ? `💰 Cashed! Won ${money(w.won)} on a ${n} at ${fmtOdds(w.am)}` : `💰 Cashed a ${n} at ${fmtOdds(w.am)}!`)
-      : `🎯 ${nm(sl, 60)} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}${c ? ` · ${fmtOdds(c.am)}` : ""}${st.title && st.title !== "Not started" && st.title !== "Empty" ? ` · ${st.title}` : ""}`];
+      : `🎯 ${nm(sl, 60)}${S.slipNamed?.(sl) ? ` · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}` : ""}${c ? ` · ${fmtOdds(c.am)}` : ""}${st.title && st.title !== "Not started" && st.title !== "Empty" ? ` · ${st.title}` : ""}`];
     sl.legs.forEach((l, i) => {
       const r = st.results[i], mark = r.cls === "won" ? "✅ " : r.cls === "lost" ? "❌ " : r.cls === "push" || r.cls === "void" ? "➖ " : "";
       lines.push(`${i + 1}. ${mark}${slipTitle(l)}${l.matchup ? ` (${l.matchup})` : ""}${l.odds != null ? ` ${fmtOdds(l.odds)}` : ""}`);
@@ -111,7 +111,7 @@ window.PAShare = function (S) {
   }
   const E = encodeURIComponent;
   async function go(k) {
-    const sl = cur.sl, title = `${nm(sl, 60)}: ${sl.legs.length}-leg parlay`;
+    const sl = cur.sl, title = S.slipNamed?.(sl) ? `${nm(sl, 60)}: ${sl.legs.length}-leg parlay` : nm(sl, 60);
     if (k === "sms") location.href = `sms:?&body=${E(full())}`;
     else if (k === "whatsapp") open(`https://wa.me/?text=${E(full())}`);
     else if (k === "x") open(`https://x.com/intent/post?text=${E(msg())}&url=${E(cur.url)}`);

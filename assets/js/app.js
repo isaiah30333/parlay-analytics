@@ -589,27 +589,14 @@
     }
     return "";
   }
-  const nick = (n) => String(n || "").trim().split(/\s+/).slice(-1)[0] || "";
-  function legShort(l) {
-    const ou = `${l.side === "under" ? "U" : "O"}${l.line ?? ""}`, game = String(l.matchup || "").replace(/ (at|vs\.?) /, "/");
-    switch (l.market) {
-      case "ml": case "winner": case "win": return nick(l.pick);
-      case "spread": return `${nick(l.pick)} ${fmtLine(l.line)}`;
-      case "teamTotal": return `${nick(l.pick)} ${ou}`;
-      case "total": case "games": case "rounds": return `${ou}${game ? " " + game : ""}`;
-      case "draw": return `Draw${game ? " " + game : ""}`;
-      case "top": return `${nick(l.pick)} top ${l.line}`;
-      case "prop": { const pr = propOf(famOf(l), l.stat); return `${nick(l.pick)} ${pr ? (pr.yes ? pr.label : `${ou} ${pr.label.toLowerCase()}`) : "prop"}`; }
-    }
-    return nick(l.pick) || betText(l);
-  }
-  // what to call a parlay: its own name if you gave it one, otherwise its legs
+  // a parlay's name: the one you gave it, else its size ("3-leg parlay"). The legs are always listed
+  // separately, so the name never strings them together.
+  const slipNamed = (sl) => !!sl?.name && !AUTO.test(sl.name);
   function slipLabel(sl, max = 60) {
     if (!sl) return "Parlay";
-    if (sl.name && !AUTO.test(sl.name)) return sl.name;
-    if (!sl.legs?.length) return "Parlay";
-    const t = sl.legs.map(legShort).join(" · ");
-    return t.length > max ? t.slice(0, max - 1).replace(/[\s·]+$/, "") + "…" : t;
+    if (slipNamed(sl)) return sl.name.length > max ? sl.name.slice(0, max - 1) + "…" : sl.name;
+    const n = sl.legs?.length || 0;
+    return !n ? "Parlay" : n === 1 ? "Single bet" : `${n}-leg parlay`;
   }
   function slipTitle(leg) {
     if (leg.market === "total" || leg.market === "rounds" || leg.market === "distance" || leg.market === "games" || leg.market === "draw") return betText(leg);
@@ -1399,7 +1386,7 @@
           <button type="button" class="btn btn-ghost btn-sm" data-tk-share="${esc(sl.id)}">Share</button><button type="button" class="btn btn-ghost btn-sm" data-bookmark>Bookmark</button><button type="button" class="btn btn-ghost btn-sm" data-view="track">Open parlay</button><button type="button" class="btn btn-sm" data-tk-place="${esc(sl.id)}">Place it</button></div></div>` : ""}
       <div class="pt-bar">
         <button type="button" class="pt-sum" data-tray aria-expanded="${!!ui.tray}" aria-controls="trayPanel">
-          <span class="pt-n">${n}</span><span class="pt-txt"><b>${esc(slipLabel(sl, 40))}</b><span>${addedLeg ? `Added ${esc(slipTitle(addedLeg))}` : `${n} ${n === 1 ? "pick" : "picks"}${ui.tray ? "" : " · tap to see them"}`}</span></span>
+          <span class="pt-n">${n}</span><span class="pt-txt"><b>${esc(!slipNamed(sl) && n === 1 ? slipTitle(sl.legs[0]) : slipLabel(sl, 40))}</b><span>${addedLeg ? `Added ${esc(slipTitle(addedLeg))}` : ui.tray ? (slipNamed(sl) ? `${n} ${n === 1 ? "pick" : "picks"}` : "") : "Tap to see them"}</span></span>
           <b class="mono">${c ? fmtOdds(c.am) : ""}</b><span class="pt-chev" aria-hidden="true">${ui.tray ? "▾" : "▴"}</span></button>
         ${addedLeg ? `<button type="button" class="link-btn" data-undo-add>Undo</button>` : ""}</div>`;
   }
@@ -1726,7 +1713,7 @@
     return `<article data-ticket="${id}" class="ticket card is-${st.cls} ${sl.id === state.active ? "is-active" : ""}">
       <header class="tk-head">
         <div class="tk-title">
-          <h3>${esc(sl.name && !AUTO.test(sl.name) ? sl.name : sl.legs.length === 1 ? "Single bet" : `${sl.legs.length}-leg parlay`)}</h3>
+          <h3>${esc(slipLabel(sl, 90))}</h3>
           <span class="pill ${st.cls}">${esc(st.title)}</span>
           ${sl.done || st.live ? `<span class="muted small">${sl.done ? new Date(sl.done).toLocaleDateString([], { month: "short", day: "numeric" }) : ""}${sl.done && st.live ? " · " : ""}${st.live ? `${st.live} live` : ""}</span>` : ""}
           ${sl.placed ? `<span class="pill oncourt">Placed at ${esc(sl.placed.book)}</span>` : ""}
@@ -3786,14 +3773,14 @@
 
   const fb = window.PAFeedback({ $, esc, toast });
   const addSlip = (sl) => { if (!addOther(sl)) toast(`${slipLabel(sl, 40)} is bookmarked in My Parlays`); };
-  const soc = window.PASocial({ $, esc, toast, nav, legPic, slipTitle, slipLabel, legMini, slipStatus, combined, fmtOdds, money, addSlip,
+  const soc = window.PASocial({ $, esc, toast, nav, legPic, slipTitle, slipLabel, slipNamed, legMini, slipStatus, combined, fmtOdds, money, addSlip,
     game: (leg) => games[gameKey(leg)], legProof, view: () => view, changed: () => refresh(), slips: () => state.slips,
     gameHref: (sk, path, id) => ext.gameHref(sk, leagueIdx(window.sportByKey(sk), path), id),
     posted: (sl, id) => { sl.posted = id; save(); renderAll(); },
     unposted: (id) => { state.slips.forEach((sl) => { if (sl.posted === id) delete sl.posted; }); save(); },
   });
   socialLegs = soc.legs;
-  const shr = window.PAShare({ esc, toast, fmtOdds, money, slipTitle, slipLabel, slipStatus, slipPrice, slipResult, post: soc.on ? (sl) => soc.post(sl) : null });
+  const shr = window.PAShare({ esc, toast, fmtOdds, money, slipTitle, slipLabel, slipNamed, slipStatus, slipPrice, slipResult, post: soc.on ? (sl) => soc.post(sl) : null });
 
   window.PASlipInApi = window.PASlipIn({
     $, esc, getJSON, urls, teamOf, awayHome, propOf, FAMILIES, fmtOdds, fmtWhen, parseOddsInput, ymdLocal, uid, toast, nav, slipTitle, legPic, ...ext._, form: cash.form, fld: cash.fld, bookSel: cash.bookSel,

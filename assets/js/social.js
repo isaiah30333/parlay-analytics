@@ -131,6 +131,8 @@ window.PASocial = function (S) {
       <span class="tk-right">${res.cls === "pending" ? "" : `<span class="pill ${res.cls}">${esc(res.label)}</span>`}<span class="mono tk-odds">${leg.odds != null ? fmtOdds(leg.odds) : "—"}</span></span></a>
       ${Array.isArray(leg.proof) && leg.proof.length ? `<ul class="so-proof" aria-label="Stats when posted">${leg.proof.map((x) => `<li class="${x.v > 0 ? "up" : x.v < 0 ? "down" : ""}">${esc(x.t)}</li>`).join("")}</ul>` : ""}</li>`;
   }
+  const AUTO_POST = /^(Parlay|Slip)( \d+)?$|^\d+-leg parlay$|^Single bet$| · /;
+  const postName = (p) => (AUTO_POST.test(p.name || "") ? (p.legs.length === 1 ? "Single bet" : `${p.legs.length}-leg parlay`) : p.name);
   function postHTML(p) {
     const hasSlip = p.legs.length > 0;
     const st = hasSlip ? slipStatus(p.legs) : { cls: "text", title: "", results: [] }, price = !hasSlip ? null : p.odds != null ? { am: p.odds } : combined(p.legs);
@@ -142,7 +144,7 @@ window.PASocial = function (S) {
         <span class="so-more"><button type="button" class="icon-btn so-dots" data-so-menu="${esc(p.id)}" aria-label="More" aria-expanded="${ui.menu === p.id}">⋯</button>
           ${ui.menu === p.id ? `<span class="so-menu card">${p.mine ? `<button type="button" data-so-del="${esc(p.id)}">Take this post down</button>` : `<button type="button" data-so-report="${esc(p.id)}">Report post</button>`}</span>` : ""}</span></header>
       ${p.topic ? `<a class="so-chip so-tag" href="${topicHref(p.topic)}">#${esc(p.topic)}</a>` : ""}${p.caption ? `<p class="so-cap${hasSlip ? "" : " so-body"}">${esc(p.caption)}</p>` : ""}
-      ${!hasSlip ? "" : `<div class="so-slip"><div class="so-slip-h"><b>${esc(p.name)}</b><span class="muted small">${p.legs.length} leg${p.legs.length === 1 ? "" : "s"}</span><span class="so-spacer"></span>
+      ${!hasSlip ? "" : `<div class="so-slip"><div class="so-slip-h"><b>${esc(postName(p))}</b>${AUTO_POST.test(p.name || "") ? "" : `<span class="muted small">${p.legs.length} leg${p.legs.length === 1 ? "" : "s"}</span>`}<span class="so-spacer"></span>
         <b class="mono">${price ? fmtOdds(price.am) : "—"}</b>${p.stake != null && dec ? `<span class="muted small">${money(p.stake)} to win ${money(p.stake * dec - p.stake)}</span>` : ""}</div>
         <ol class="tk-legs">${p.legs.map((l, i) => legRow(l, st.results[i])).join("")}</ol>
         ${p.rank?.price != null ? `<p class="so-rank"><a href="#social/leaderboard">Ranked</a> at <b class="mono">${fmtOdds(p.rank.price)}</b>, the market price when posted${p.rank.result ? ` · <span class="pill ${p.rank.result === "won" ? "won" : p.rank.result === "lost" ? "lost" : "push"}">${p.rank.result === "won" ? "Won" : p.rank.result === "lost" ? "Lost" : "Push"}</span>` : ""}</p>`
@@ -259,7 +261,7 @@ window.PASocial = function (S) {
       <textarea class="input" name="caption" rows="3" maxlength="${2000}" placeholder="Share a pick, a strategy, a result or a question" aria-label="Your post"></textarea>
       <div class="so-new-row">
         <input class="input" name="topic" list="soTopics" maxlength="40" placeholder="Topic, like Broncos vs Chiefs" aria-label="Topic (optional)" value="${ui.mode === "topic" ? esc(ui.topic) : ""}">
-        <select class="input" name="slip" aria-label="Attach a parlay"><option value="">No parlay attached</option>${mine.map((sl) => `<option value="${esc(sl.id)}">${esc(S.slipLabel(sl, 40))} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}</option>`).join("")}</select>
+        <select class="input" name="slip" aria-label="Attach a parlay"><option value="">No parlay attached</option>${mine.map((sl) => `<option value="${esc(sl.id)}">${esc(S.slipLabel(sl, 40))}${S.slipNamed?.(sl) ? ` · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}` : ""}</option>`).join("")}</select>
         <button type="submit" class="btn btn-sm">Post</button></div>
       <div class="so-proof-box"></div>
       <label class="acct-check so-stake" hidden><input type="checkbox" name="showStake"> <span>Show my stake. Needed for the $ leaderboard; up to $1,000 counts.</span></label>
@@ -439,7 +441,7 @@ window.PASocial = function (S) {
   // Tail: copy someone's parlay to My Parlays. Signed in, it's also counted on the post, like a fork on GitHub.
   async function copy(id) {
     const p = findPost(id)[0];
-    S.addSlip({ name: (/^(Parlay|Slip)( \d+)?$/.test(p.name) ? `${p.username}'s parlay` : `${p.name} (${p.username})`).slice(0, 30), stake: 10, legs: p.legs.map(({ proof, ...l }) => ({ ...l, id: Math.random().toString(36).slice(2, 10) })) });
+    S.addSlip({ name: (AUTO_POST.test(p.name || "") ? `${p.username}'s parlay` : `${p.name} (${p.username})`).slice(0, 30), stake: 10, legs: p.legs.map(({ proof, ...l }) => ({ ...l, id: Math.random().toString(36).slice(2, 10) })) });
     toast("Tailed: copied to My Parlays");
     if (!me() || p.tailed) return;
     update(id, (x) => { x.tailed = true; x.tails++; });
@@ -457,7 +459,7 @@ window.PASocial = function (S) {
     if (started.length) return toast(started.length === sl.legs.length ? "These games have started. Post parlays before the first game starts." : "A game in this parlay has started. Post parlays before the first game starts.");
     const c = combined(sl.legs);
     dlg.innerHTML = `<form class="acct-in" novalidate><header><h2>Post to Social</h2><button type="button" class="x" data-so-close aria-label="Close">×</button></header>
-      <p class="muted small">${esc(S.slipLabel(sl, 40))} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}${c ? ` · ${fmtOdds(c.am)}` : ""}</p>
+      <p class="muted small">${esc(S.slipLabel(sl, 40))}${S.slipNamed?.(sl) ? ` · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}` : ""}${c ? ` · ${fmtOdds(c.am)}` : ""}</p>
       <label class="fld"><span>Say something (optional)</span><textarea class="input" name="caption" rows="3" maxlength="2000" placeholder="Why you like it"></textarea></label>
       <div class="so-proof-box"></div>
       <label class="fld"><span>Topic (optional)</span><input class="input" name="topic" list="soDlgTopics" maxlength="40" placeholder="Follow my parlay"><datalist id="soDlgTopics">${[...new Set([...STARTERS, ...sl.legs.map((l) => l.matchup).filter(Boolean)])].map((t) => `<option value="${esc(t)}">`).join("")}</datalist></label>
