@@ -13,9 +13,9 @@ window.PATour = function (S) {
   const acct = () => !!window.SITE?.googleClientId;
   const ifAcct = (h) => () => (acct() ? h : "");
   const STEPS = [
-    { go: "#home", title: "Welcome to BettorsData", text: "Look up any player or game, build a parlay, and follow it live. We never take a bet: you place it with your own sportsbook." },
+    { go: "#home", title: "Welcome to BettorsData", text: "Stats, sportsbook lines and what other bettors are picking, all in one place. Check a bet here before you place it, instead of jumping between ESPN, your sportsbook and the group chat." },
     { go: () => "#" + sport(), at: "#board .match", title: "Tap a line to add it", text: "Tap any spread, moneyline or total to add it to your parlay. Tap it again to take it off. Tap a game for player props and more." },
-    { go: "#parlays", at: ".ph-row", title: "Follow it live", text: "Every leg updates live here. When you're ready, open it at your sportsbook. Bet only what you can afford to lose. If it stops being fun, call 1-800-GAMBLER." },
+    { go: "#parlays", at: ".ph-row", title: "Follow it live", text: "Every leg updates live here. When you're ready, place it at your own sportsbook (we never take bets). Bet only what you can afford to lose. If it stops being fun, call 1-800-GAMBLER." },
   ];
   // list: the steps this visitor can see (Social, Sign in and Feedback need accounts on)
   let list = [], i = -1, el = null, raf = 0, token = 0, back = null, lastTap = 0, moveT = 0;
