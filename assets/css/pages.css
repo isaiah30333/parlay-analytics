@@ -658,12 +658,12 @@ input[type="date"].input { color-scheme: inherit; }
 .header-actions { margin-left: auto; }
 .ws-nav { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .ws-tab {
-  display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px;
+  flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px;
   font-size: .85rem; font-weight: 500; color: var(--text-muted); white-space: nowrap;
   transition: color .15s, background .15s;
 }
 .ws-tab svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.ws-tab:hover { color: var(--text); background: var(--bg-subtle); }
+@media (hover: hover) { .ws-tab:hover { color: var(--text); background: var(--bg-subtle); } }
 .ws-tab[aria-current="page"] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .ws-n {
   min-width: 18px; height: 18px; padding: 0 5px; display: inline-grid; place-items: center;
@@ -951,6 +951,22 @@ main.page { position: relative; z-index: 0; }
   .lv-a { height: 100%; padding: 10px 12px; }
   .lv-cap { -webkit-line-clamp: 2; }
   .lv-post { display: none; }
+  /* phones: Try asking comes first, then the live strip as small cards in the page's own style */
+  #homeView.has-live { display: flex; flex-direction: column; }
+  #homeView.has-live .hm-main { display: contents; }
+  #homeView.has-live .ex-bar { order: -2; }
+  .hm-live:not(.is-locked) { margin: 18px 0 0; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
+  .hm-live:not(.is-locked) .lv-head { padding: 0 0 10px; border: 0; }
+  .hm-live:not(.is-locked) .lv-head h2 { font-family: var(--font-mono); font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+  .hm-live:not(.is-locked) .lv-scroll { scrollbar-width: none; }
+  .hm-live:not(.is-locked) .lv-scroll::-webkit-scrollbar { display: none; }
+  .hm-live:not(.is-locked) .lv-list { gap: 8px; }
+  .hm-live:not(.is-locked) .lv-item { flex: 0 0 min(72%, 250px); border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+  .hm-live:not(.is-locked) .lv-item + .lv-item { border-left: 1px solid var(--border); }
+  .hm-live:not(.is-locked) .lv-a { gap: 8px; padding: 9px 11px; }
+  .hm-live:not(.is-locked) .lv-body { align-content: start; gap: 2px; font-size: .8rem; }
+  .hm-live:not(.is-locked) .lv-topic, .hm-live:not(.is-locked) .lv-cap ~ .lv-legs { display: none; }
+  .hm-live:not(.is-locked) .so-av-sm { width: 24px; height: 24px; font-size: .72rem; }
 }
 .ex-bar { display: flex; align-items: flex-start; gap: 10px 14px; flex-wrap: wrap; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
 .ex-bar-k { font-family: var(--font-mono); font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); padding-top: 8px; white-space: nowrap; }
