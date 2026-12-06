@@ -3315,7 +3315,7 @@
     headHTML = html;
     const el = $("#pageHead");
     el.innerHTML = html;
-    document.title = view === "home" ? "BettorsData" : `${view === "track" ? "My Parlays" : view === "money" ? "Money" : view === "feedback" ? "Feedback" : view === "social" ? "Social" : view === "ask" ? ext.ask.q || "Search" : view === "story" ? "Story" : sport.label} · BettorsData`;
+    document.title = view === "home" ? "BettorsData: build, share and track your parlays" : `${view === "track" ? "My Parlays" : view === "money" ? "Money" : view === "feedback" ? "Feedback" : view === "social" ? "Social" : view === "ask" ? ext.ask.q || "Search" : view === "story" ? "Story" : sport.label} · BettorsData`;
     const on = el.querySelector('.seg [aria-selected="true"]');
     if (on) on.parentNode.scrollLeft = on.offsetLeft - 40;
   }

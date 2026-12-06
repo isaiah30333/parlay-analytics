@@ -108,6 +108,10 @@ The site was first called Parlay Analytics. The repo name, saved-data keys (`par
 
 ## Files
 
+- `robots.txt`, `sitemap.xml`: for search engines (admin.html is kept out). Update `lastmod` in the sitemap when pages change a lot.
+- `site.webmanifest`, `assets/img/favicon-32.png`, `assets/img/apple-touch-icon.png`: the tab icon and the icon for "Add to Home Screen" (made from `logo-mark.png`).
+- `assets/img/og-card.jpg`: the 1200×630 picture shown when someone shares a link to the site.
+
 - `index.html`: page
 - `assets/js/config.js`: name, colors, fonts, header photo (same template as isaiah30333.github.io)
 - `assets/js/site.js`, `assets/css/base.css`, `assets/css/drawer.css`: copied from the personal site template. Keep them in sync by copying, not editing.

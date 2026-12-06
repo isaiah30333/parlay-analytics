@@ -1,0 +1,13 @@
+{
+  "name": "BettorsData",
+  "short_name": "BettorsData",
+  "description": "Build, share and track your parlays.",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#070c16",
+  "theme_color": "#070c16",
+  "icons": [
+    { "src": "assets/img/logo-mark.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/img/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
