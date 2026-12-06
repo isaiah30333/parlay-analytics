@@ -531,7 +531,7 @@ window.PASearch = function (S) {
     ["Who leads the NBA in points?", "League leaders", [["t", "https://a.espncdn.com/i/teamlogos/leagues/500/nba.png"]]],
   ];
   const exHTML = () => `<div class="ex-grid">${EX.map(([q, k, pics]) => `<a class="ex card" href="${askHref(q)}"><span class="ex-pics">${pics.map(([t, u]) => (t === "t" ? `<span class="face face-logo face-lg"><span class="face-img"><img src="${esc(u)}" alt=""></span></span>` : face("", u, "", "face-lg"))).join("")}</span><span class="ex-t"><em>${esc(k)}</em><b>${esc(q)}</b></span></a>`).join("")}</div>`;
-  const exChipsHTML = () => `<div class="ex-bar"><span class="ex-bar-k">Try asking</span><div class="ex-chips">${EX.map(([q, , pics]) => `<a class="ex-chip" href="${askHref(q)}"><span class="ex-chip-pics">${pics.slice(0, 2).map(([t, u]) => `<img src="${esc(u)}" alt=""${t === "t" ? ' class="ex-logo"' : ""}>`).join("")}</span><span>${esc(q)}</span></a>`).join("")}</div></div>`;
+  const exChipsHTML = () => `<div class="ex-bar"><span class="ex-bar-k">Try asking</span><div class="ex-chips">${[EX[0], EX[3], EX[4]].map(([q, , pics]) => `<a class="ex-chip" href="${askHref(q)}"><span class="ex-chip-pics">${pics.slice(0, 2).map(([t, u]) => `<img src="${esc(u)}" alt=""${t === "t" ? ' class="ex-logo"' : ""}>`).join("")}</span><span>${esc(q)}</span></a>`).join("")}</div></div>`;
 
   // ------------------------------------------------------------ ask page
   const asks = {}, arts = {};
@@ -974,7 +974,7 @@ window.PASearch = function (S) {
         return E.flags(sp.path, ev, S.parseOdds(e.competitions[0].odds?.[0], teams, FAMILIES[sp.family])).filter((f) => f.team || !/^Both/.test(f.t)).map((f) => ({ f, ev, k }));
       });
     });
-    const spotSec = spots.length ? `<h2 class="an-h">Spots today</h2><div class="spots">${spots.slice(0, 9).map(({ f, ev, k }) => `<a class="card spot" href="${gameHref(k, 0, ev.id)}"><span class="face-pair">${ev.teams.map((t) => `<img src="${esc(t.logo)}" alt="">`).join("")}</span><span><b>${esc(f.t)}</b><em>${esc(`${ev.teams[0].abbr} at ${ev.teams[1].abbr}, ${fmtWhen(ev.date)}`)}</em></span></a>`).join("")}</div>` : "";
+    const spotSec = spots.length ? `<h2 class="an-h">Worth a look today</h2><div class="spots">${spots.slice(0, 9).map(({ f, ev, k }) => `<a class="card spot" href="${gameHref(k, 0, ev.id)}"><span class="face-pair">${ev.teams.map((t) => `<img src="${esc(t.logo)}" alt="">`).join("")}</span><span><b>${esc(f.t)}</b><em>${esc(`${ev.teams[0].abbr} at ${ev.teams[1].abbr}, ${fmtWhen(ev.date)}`)}</em></span></a>`).join("")}</div>` : "";
     const loading = strips.some((x) => x === null), games = strips.filter(Boolean).join("");
     const seen = new Set();
     const news = HOME_NEWS.flatMap((k) => {

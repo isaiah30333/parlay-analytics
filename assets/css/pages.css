@@ -941,6 +941,8 @@ main.page { position: relative; z-index: 0; }
 @media (max-width: 1000px) {
   #homeView.has-live { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .hm-live { order: -1; position: static; height: auto; min-height: 0; max-height: none; margin-bottom: 22px; }
+  /* signed out it is only a sign-up ask: show the games first */
+  .hm-live.is-locked { order: 1; margin: 22px 0 0; }
   .lv-head { padding: 10px 12px; }
   .lv-scroll { overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
   .lv-list { display: flex; gap: 0; padding: 0; }

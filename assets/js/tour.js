@@ -13,23 +13,9 @@ window.PATour = function (S) {
   const acct = () => !!window.SITE?.googleClientId;
   const ifAcct = (h) => () => (acct() ? h : "");
   const STEPS = [
-    { go: "#home", title: "Welcome to BettorsData", text: "Research and build your parlays here, then place them with your own sportsbook. This site never takes a bet. It's built on one idea: everyone wins against the house when bettors share what works. So share your picks, and tell us what you want to see." },
-    { go: "#home", at: ".hm-hero .ask", title: "Ask it anything", text: "Type a player, a team or a question, like “Curry stats against the Lakers”. You get the answer with the games behind it." },
-    { go: "#home", at: "#tabBar .tabbar-in", title: "Pick a sport", text: "Every sport has its own tab. Slide sideways on a phone to see them all." },
-    { go: () => "#" + sport(), at: "#board .match", title: "Tap a line to add it", text: "Tap any spread, moneyline or total to put it in a parlay. Tap it again to take it off. Your picks gather in the bar at the bottom: tap it to see them all." },
-    { go: () => "#" + sport(), at: ".page-head .seg", title: "More for each sport", text: "See who's heating up, the top player props, every team, and the latest news and injuries." },
-    { go: () => match, at: ".our-nums, .eg", wait: 14, title: "Is the line fair?", text: "Each match compares our number with the sportsbook's and shows how the teams stack up. New to the plus and minus signs? Tap “What does this mean?”" },
-    { go: () => match, at: ".px", wait: 2, title: "Find the best price", text: "The same bet pays differently at each sportsbook. The best one is marked." },
-    { go: () => match, at: ".gm-tabs", title: "Everything about this match", text: "Hot players, props and news for just these two teams. In Props, every line shows the case for and against it. Tap a player or a stat to build that bet. Live has the play-by-play and a chat with everyone on the game." },
-    { go: "#parlays", at: ".ph-row", title: "Your parlays", text: "You build one parlay at a time. Bookmark it to come back later and start another. Follow every leg live here, tap Place it to see each leg's chance and key stats, then open it at your sportsbook, or tap Post to share it." },
-    { go: ifAcct("#social"), acct: true, at: ".page-head .seg", title: "Social", text: "Worldwide shows everyone's posts; Following shows the people you follow. Post anything: a pick, a strategy, a result or a question. Add a topic like “Broncos vs Chiefs” so others find it, and attach a parlay if you like. Tap Tail to copy someone's parlay. Parlays are graded live from the real games." },
-    { go: ifAcct("#social/leaderboard"), acct: true, at: ".so-bnav", wait: 6, title: "The weekly leaderboard", text: "Who's winning this week, by % return and by dollars won. We record the market price when a parlay is posted, so no one can make up their odds." },
-    { go: "#money", at: '.tab[data-tab="money"]', title: "Track your money", text: "Log the bets you really place to see your profit, which legs busted a parlay, and your deposits kept apart from your winnings. Set a monthly loss limit too." },
-    { go: "#money/accounts", at: ".mn-first, .mn-apps", title: "Add your betting apps", text: "Pick the apps you use, like FanDuel or DraftKings. You'll see what works with each one, and their links come first when you place a parlay." },
-    { go: "#home", at: '.tab[data-tab="dash"]', title: "Build your own dashboard", text: "Put the scores, odds and player stats you care about on one page." },
-    { go: ifAcct("#home"), acct: true, at: ".acct-signin, .acct-face", title: "Sign in to keep it all", text: "Sign in with Google to save your parlays, bets and dashboards to every device, and to post, comment and follow. It's free, and you can still look around without it." },
-    { go: ifAcct("#feedback"), acct: true, at: '.tab[data-tab="feedback"]', title: "Help build BettorsData", text: "This site grows from what you tell us. Ask for a feature, report something broken, or share an idea in Feedback. We read every message, and what you ask for decides what we build next." },
-    { go: "#home", title: "You're ready", text: () => (acct() ? "Got an idea along the way? Tap Feedback anytime. " : "") + "Bet only what you can afford to lose. If it stops being fun, call 1-800-GAMBLER." },
+    { go: "#home", title: "Welcome to BettorsData", text: "Look up any player or game, build a parlay, and follow it live. We never take a bet: you place it with your own sportsbook." },
+    { go: () => "#" + sport(), at: "#board .match", title: "Tap a line to add it", text: "Tap any spread, moneyline or total to add it to your parlay. Tap it again to take it off. Tap a game for player props and more." },
+    { go: "#parlays", at: ".ph-row", title: "Follow it live", text: "Every leg updates live here. When you're ready, open it at your sportsbook. Bet only what you can afford to lose. If it stops being fun, call 1-800-GAMBLER." },
   ];
   // list: the steps this visitor can see (Social, Sign in and Feedback need accounts on)
   let list = [], i = -1, el = null, raf = 0, token = 0, back = null, lastTap = 0, moveT = 0;

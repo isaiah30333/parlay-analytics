@@ -64,9 +64,7 @@
         wsTab("home", base + "#home", "Home", HOUSE) +
         wsTab("parlays", base + "#parlays", 'Parlays<b class="tab-n ws-n" hidden></b>', TICKET) +
         (hasAcct ? wsTab("social", base + "#social", "Social", PEOPLE) : "") +
-        wsTab("money", base + "#money", "Money", WALLET) +
-        wsTab("dash", "dashboards.html", "Dashboards", GRID) +
-        (hasAcct ? wsTab("feedback", base + "#feedback", "Feedback", CHAT, "ws-fb") : "");
+        wsTab("money", base + "#money", "Money", WALLET);   // Dashboards and Feedback are in the footer
       const oldNav = inner.querySelector("#site-nav");
       if (oldNav) oldNav.replaceWith(ws);
       else actions.insertAdjacentElement("beforebegin", ws);
@@ -105,7 +103,7 @@
   // Privacy and Terms in the footer (site.js draws the footer first)
   function footLinks() {
     const f = document.querySelector("#site-footer .footer-links");
-    if (f && !f.querySelector(".legal-foot")) f.insertAdjacentHTML("beforeend", '<a class="legal-foot" href="privacy.html">Privacy</a><a class="legal-foot" href="terms.html">Terms</a>');
+    if (f && !f.querySelector(".legal-foot")) f.insertAdjacentHTML("beforeend", '<a class="legal-foot" href="dashboards.html">Dashboards</a>' + (window.SITE?.googleClientId ? `<a class="legal-foot" href="${base}#feedback">Feedback</a>` : "") + '<a class="legal-foot" href="privacy.html">Privacy</a><a class="legal-foot" href="terms.html">Terms</a>');
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", footLinks); else footLinks();
   window.PATabs = { set, searchBox };
