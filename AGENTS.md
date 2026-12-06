@@ -4,6 +4,8 @@ description: Editing guardrails, template file boundaries, and deployment rules 
 
 # BettorsData Repository Rules
 
+**Read `VISION.md` first.** It says who the site is for and what matters most; use it to decide what to add, move or remove.
+
 ## Template Files vs. Site Styles
 - **Do not edit shared template files:** Leave `assets/js/site.js`, `assets/css/base.css`, and `assets/css/drawer.css` untouched (they stay in sync with `isaiah30333.github.io`).
 - **Put site styling in site CSS:** Make layout and theme overrides in `assets/css/pages.css` (or `assets/css/dashboards.css` for dashboard-only styles).
