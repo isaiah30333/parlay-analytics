@@ -38,6 +38,7 @@
    GET  /profile?name=<username>                 a person's profile and posts
    GET  /users?q=<text>                          find people by username (names starting with it first)
    POST /posts  {caption, topic, name, legs, stake, odds, showStake}   post anything: words, a parlay, or both
+                (a leg may carry proof: up to 3 {t, v} stat lines the poster chose to show under it)
    POST /tail  {id, on}                          tail a posted parlay (it's copied in the browser; this counts it)
    POST /posts/delete  {id}                      take your post down
    POST /like  {id, on}                          like or unlike a post
@@ -413,12 +414,21 @@ const MAX_LEGS = 25, MAX_LEGS_TEXT = 60000;
 // only what a post needs to show and grade each leg; anything else a browser sends is dropped
 const LEG_FIELDS = ["id", "sport", "sportLabel", "path", "kind", "market", "eventId", "compId", "date", "matchup", "pick", "pickId", "playerId", "teamId", "teamName",
   "stat", "statLabel", "line", "side", "odds", "logo", "headshot", "flag", "teams", "period", "pos", "tiebreak"];   // not "final": viewers grade every leg from ESPN themselves, so results can't be faked
+// pick proof: up to 3 stat lines the poster chose for a leg, { t: text, v: 1 for the pick, -1 against, 0 neutral }
+const MAX_PROOF = 3, MAX_PROOF_TEXT = 160;
+function cleanProof(p) {
+  if (!Array.isArray(p)) return null;
+  const out = p.slice(0, MAX_PROOF).map((x) => ({ t: String(x?.t || "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_PROOF_TEXT), v: [1, -1].includes(x?.v) ? x.v : 0 })).filter((x) => x.t);
+  return out.length ? out : null;
+}
 function cleanLegs(legs) {
   if (!Array.isArray(legs) || !legs.length || legs.length > MAX_LEGS) return null;
   const out = legs.map((l) => {
     if (!l || typeof l !== "object" || !l.sport || !l.path || !l.eventId) return null;
     const o = {};
     for (const k of LEG_FIELDS) if (l[k] != null) o[k] = l[k];
+    const proof = cleanProof(l.proof);
+    if (proof) o.proof = proof;
     return o;
   });
   if (out.some((x) => !x)) return null;

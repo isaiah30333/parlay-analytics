@@ -1655,6 +1655,24 @@
     return `${head}${sum}<ol class="pc-legs">${lis.join("")}</ol><p class="muted small pc-note">Stats from ESPN, prices from DraftKings, refreshed as this window opens. Most important numbers first.</p>`;
   }
   const placeWaiting = (sl) => sl.legs.some((l) => legCase(l)?.tone === "wait");
+  // Pick proof: the stats a poster can attach to a leg when sharing it (Social). Same numbers as the
+  // leg's case, as short lines: { wait } while the game log loads, else { opts: [{ t, v }] } (v: 1 for, -1 against, 0 neutral)
+  function legProof(leg) {
+    const c = legCase(leg);
+    if (c?.tone === "wait") return { wait: true };
+    if (!c) return { opts: [] };
+    const out = [], seen = new Set(), add = (t, v) => { t = String(t).replace(/\bYour bet\b/g, "This bet").replace(/\s+/g, " ").trim().slice(0, 160); if (t && !seen.has(t)) { seen.add(t); out.push({ t, v }); } };
+    const items = c.items || [];
+    // a player prop's hit rate and averages, unless the reasons already say it
+    if (leg.market === "prop") (c.tiles || []).forEach(([k, val, sub]) => {
+      if (/^Last \d+$/.test(k) && !items.some((it) => it.k === "Recent form")) add(`${val} ${sub ? sub + " " : ""}in the ${k.toLowerCase()}`, 0);
+      else if (k === "Average" && !items.some((it) => it.k === "Recent form")) add(`Averaging ${val} over the last 10`, 0);
+      else if (k === "Season" && val !== "–") add(`Season average ${val} (${sub})`, 0);
+    });
+    items.forEach((it) => add(it.t, it.v > 0 ? 1 : it.v < 0 ? -1 : 0));
+    return { opts: out.slice(0, 10) };
+  }
+
 
   function legRowHTML(sl, leg, res) {
     const g = games[gameKey(leg)];
@@ -3765,7 +3783,7 @@
   const fb = window.PAFeedback({ $, esc, toast });
   const addSlip = (sl) => { if (!addOther(sl)) toast(`${slipLabel(sl, 40)} is bookmarked in My Parlays`); };
   const soc = window.PASocial({ $, esc, toast, nav, legPic, slipTitle, slipLabel, legMini, slipStatus, combined, fmtOdds, money, addSlip,
-    game: (leg) => games[gameKey(leg)], view: () => view, changed: () => refresh(), slips: () => state.slips,
+    game: (leg) => games[gameKey(leg)], legProof, view: () => view, changed: () => refresh(), slips: () => state.slips,
     gameHref: (sk, path, id) => ext.gameHref(sk, leagueIdx(window.sportByKey(sk), path), id),
     posted: (sl, id) => { sl.posted = id; save(); renderAll(); },
     unposted: (id) => { state.slips.forEach((sl) => { if (sl.posted === id) delete sl.posted; }); save(); },

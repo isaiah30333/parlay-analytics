@@ -1762,3 +1762,22 @@ span.ph-new { display: flex; gap: 8px; }
 
 /* links to the Terms and Privacy policy in the account windows */
 .acct-form a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---------- pick proof: stats the poster chose, under each leg of a post, and the picker that chooses them ---------- */
+.so-proof { list-style: none; margin: -4px 0 0; padding: 0 14px 10px 56px; display: grid; gap: 3px; font-size: .8rem; color: var(--text-muted); }
+.so-proof li { position: relative; padding-left: 16px; line-height: 1.35; }
+.so-proof li::before { content: "•"; position: absolute; left: 2px; color: var(--text-faint); }
+.so-proof li.up::before { content: "▲"; font-size: .62rem; top: 2px; color: var(--up); }
+.so-proof li.down::before { content: "▼"; font-size: .62rem; top: 2px; color: var(--down); }
+.pp { margin: 4px 0 6px; }
+.pp-h { margin: 0 0 8px; font-size: .86rem; }
+.pp-legs { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.pp-leg { display: block; font-size: .84rem; margin-bottom: 6px; }
+.pp-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-opt { text-align: left; padding: 6px 11px 6px 24px; position: relative; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; font-size: .78rem; line-height: 1.3; cursor: pointer; }
+.pp-opt::before { content: "•"; position: absolute; left: 10px; color: var(--text-faint); }
+.pp-opt.up::before { content: "▲"; font-size: .6rem; top: 8px; color: var(--up); }
+.pp-opt.down::before { content: "▼"; font-size: .6rem; top: 8px; color: var(--down); }
+.pp-opt:hover { border-color: var(--accent); }
+.pp-opt[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--surface)); box-shadow: 0 0 0 1px var(--accent) inset; }
+@media (max-width: 560px) { .so-proof { padding-left: 14px; } }

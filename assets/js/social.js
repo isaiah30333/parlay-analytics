@@ -128,7 +128,8 @@ window.PASocial = function (S) {
       <span class="tk-pic" aria-hidden="true">${legPic(leg)}</span>
       <span class="tk-main"><span class="tk-pick">${esc(slipTitle(leg))}</span><span class="tk-sub">${esc(leg.sportLabel || "")} · ${esc(leg.matchup || "")}</span>
         <span class="tk-mini">${esc(legMini(leg, g, res))}</span></span>
-      <span class="tk-right">${res.cls === "pending" ? "" : `<span class="pill ${res.cls}">${esc(res.label)}</span>`}<span class="mono tk-odds">${leg.odds != null ? fmtOdds(leg.odds) : "—"}</span></span></a></li>`;
+      <span class="tk-right">${res.cls === "pending" ? "" : `<span class="pill ${res.cls}">${esc(res.label)}</span>`}<span class="mono tk-odds">${leg.odds != null ? fmtOdds(leg.odds) : "—"}</span></span></a>
+      ${Array.isArray(leg.proof) && leg.proof.length ? `<ul class="so-proof" aria-label="Stats when posted">${leg.proof.map((x) => `<li class="${x.v > 0 ? "up" : x.v < 0 ? "down" : ""}">${esc(x.t)}</li>`).join("")}</ul>` : ""}</li>`;
   }
   function postHTML(p) {
     const hasSlip = p.legs.length > 0;
@@ -205,6 +206,46 @@ window.PASocial = function (S) {
         <p>A parlay counts in the week it settles. Weeks start Monday. Taking a post down after its first game starts doesn't remove its result.</p></details>`;
   }
 
+  // ------------------------------------------------------------ pick proof: the poster picks stats to show under each leg
+  const PROOF_MAX = 3, proofPick = {};   // leg id -> [{ t, v }]
+  let proofRun = 0;
+  function proofHTML(sl) {
+    let waiting = false;
+    const rows = sl.legs.map((l) => {
+      const pf = S.legProof ? S.legProof(l) : { opts: [] };
+      if (pf.wait) { waiting = true; return `<li><b class="pp-leg">${esc(slipTitle(l))}</b><span class="muted small">Loading stats…</span></li>`; }
+      if (!pf.opts.length) return "";
+      const on = proofPick[l.id] || [];
+      return `<li><b class="pp-leg">${esc(slipTitle(l))}</b><div class="pp-opts">${pf.opts.map((o) => `<button type="button" class="pp-opt${o.v > 0 ? " up" : o.v < 0 ? " down" : ""}" data-pp-leg="${esc(l.id)}" data-pp-v="${o.v}" aria-pressed="${on.some((x) => x.t === o.t)}">${esc(o.t)}</button>`).join("")}</div></li>`;
+    }).join("");
+    return { waiting, html: rows ? `<div class="pp"><p class="pp-h"><b>Back it up with stats</b> <span class="muted small">Optional. Tap up to ${PROOF_MAX} for each leg; they show under it in your post.</span></p><ol class="pp-legs">${rows}</ol></div>` : "" };
+  }
+  // draw the picker, and again as game logs arrive (a few seconds at most)
+  function mountProof(box, sl) {
+    const run = ++proofRun;
+    if (!box) return;
+    if (!sl) { box.innerHTML = ""; return; }
+    let tries = 0;
+    const paint = () => {
+      if (run !== proofRun || !box.isConnected) return;
+      const { waiting, html } = proofHTML(sl);
+      box.innerHTML = html;
+      if (waiting && ++tries < 25) setTimeout(paint, 600);
+    };
+    paint();
+  }
+  const withProof = (legs) => legs.map((l) => (proofPick[l.id]?.length ? { ...l, proof: proofPick[l.id] } : l));
+  const proofDone = (legs) => legs.forEach((l) => delete proofPick[l.id]);
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-pp-leg]");
+    if (!b) return;
+    const id = b.dataset.ppLeg, t = b.textContent, list = (proofPick[id] = proofPick[id] || []), i = list.findIndex((x) => x.t === t);
+    if (i >= 0) list.splice(i, 1);
+    else if (list.length >= PROOF_MAX) return toast(`Up to ${PROOF_MAX} stats for each leg`);
+    else list.push({ t, v: Number(b.dataset.ppV) || 0 });
+    b.setAttribute("aria-pressed", String(i < 0));
+  });
+
   // ------------------------------------------------------------ writing a post (top of the feed)
   const attachable = () => (S.slips?.() || []).filter((sl) => sl.legs.length && !sl.done && !sl.posted);
   function composer() {
@@ -220,6 +261,7 @@ window.PASocial = function (S) {
         <input class="input" name="topic" list="soTopics" maxlength="40" placeholder="Topic, like Broncos vs Chiefs" aria-label="Topic (optional)" value="${ui.mode === "topic" ? esc(ui.topic) : ""}">
         <select class="input" name="slip" aria-label="Attach a parlay"><option value="">No parlay attached</option>${mine.map((sl) => `<option value="${esc(sl.id)}">${esc(S.slipLabel(sl, 40))} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}</option>`).join("")}</select>
         <button type="submit" class="btn btn-sm">Post</button></div>
+      <div class="so-proof-box"></div>
       <label class="acct-check so-stake" hidden><input type="checkbox" name="showStake"> <span>Show my stake. Needed for the $ leaderboard; up to $1,000 counts.</span></label>
       <p class="mn-err" role="alert"></p>
       <datalist id="soTopics">${opts.map((t) => `<option value="${esc(t)}">`).join("")}</datalist></form>`;
@@ -232,8 +274,8 @@ window.PASocial = function (S) {
     const c = sl ? combined(sl.legs) : null;
     f.querySelector('[type="submit"]').disabled = true; err("");
     try {
-      const { id, rank } = await api("/posts", { caption, topic: f.topic.value, ...(sl ? { name: S.slipLabel(sl, 40), legs: sl.legs, stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, showStake: f.showStake.checked } : {}) });
-      if (sl) S.posted(sl, id);
+      const { id, rank } = await api("/posts", { caption, topic: f.topic.value, ...(sl ? { name: S.slipLabel(sl, 40), legs: withProof(sl.legs), stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, showStake: f.showStake.checked } : {}) });
+      if (sl) { S.posted(sl, id); proofDone(sl.legs); }
       fresh(); ui.trending = null; f.reset(); render();
       toast(!sl ? "Posted" : rank?.price != null ? `Posted and ranked at ${fmtOdds(rank.price)}` : "Posted. Not ranked: see the post for why");
     } catch (x) { err(x.message); f.querySelector('[type="submit"]').disabled = false; }
@@ -397,7 +439,7 @@ window.PASocial = function (S) {
   // Tail: copy someone's parlay to My Parlays. Signed in, it's also counted on the post, like a fork on GitHub.
   async function copy(id) {
     const p = findPost(id)[0];
-    S.addSlip({ name: (/^(Parlay|Slip)( \d+)?$/.test(p.name) ? `${p.username}'s parlay` : `${p.name} (${p.username})`).slice(0, 30), stake: 10, legs: p.legs.map((l) => ({ ...l, id: Math.random().toString(36).slice(2, 10) })) });
+    S.addSlip({ name: (/^(Parlay|Slip)( \d+)?$/.test(p.name) ? `${p.username}'s parlay` : `${p.name} (${p.username})`).slice(0, 30), stake: 10, legs: p.legs.map(({ proof, ...l }) => ({ ...l, id: Math.random().toString(36).slice(2, 10) })) });
     toast("Tailed: copied to My Parlays");
     if (!me() || p.tailed) return;
     update(id, (x) => { x.tailed = true; x.tails++; });
@@ -417,6 +459,7 @@ window.PASocial = function (S) {
     dlg.innerHTML = `<form class="acct-in" novalidate><header><h2>Post to Social</h2><button type="button" class="x" data-so-close aria-label="Close">×</button></header>
       <p class="muted small">${esc(S.slipLabel(sl, 40))} · ${sl.legs.length} leg${sl.legs.length === 1 ? "" : "s"}${c ? ` · ${fmtOdds(c.am)}` : ""}</p>
       <label class="fld"><span>Say something (optional)</span><textarea class="input" name="caption" rows="3" maxlength="2000" placeholder="Why you like it"></textarea></label>
+      <div class="so-proof-box"></div>
       <label class="fld"><span>Topic (optional)</span><input class="input" name="topic" list="soDlgTopics" maxlength="40" placeholder="Follow my parlay"><datalist id="soDlgTopics">${[...new Set([...STARTERS, ...sl.legs.map((l) => l.matchup).filter(Boolean)])].map((t) => `<option value="${esc(t)}">`).join("")}</datalist></label>
       <label class="acct-check"><input type="checkbox" name="showStake"> <span>Show my stake (${money(sl.stake)}). Needed for the $ leaderboard; up to $1,000 counts.</span></label>
       <p class="muted small">Goes on the leaderboard if it's all moneylines, spreads and totals, one leg per game. We use the market price at the moment you post.</p>
@@ -426,12 +469,13 @@ window.PASocial = function (S) {
     if (!dlg.isConnected) document.body.append(dlg);
     dlg.showModal();
     const f = dlg.querySelector("form");
+    mountProof(f.querySelector(".so-proof-box"), sl);
     f.onsubmit = async (e) => {
       e.preventDefault();
       f.querySelector('[type="submit"]').disabled = true;
       try {
-        const { id, rank } = await api("/posts", { name: S.slipLabel(sl, 40), legs: sl.legs, stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, caption: f.caption.value, topic: f.topic.value, showStake: f.showStake.checked });
-        dlg.close(); fresh(); ui.trending = null; S.posted(sl, id);
+        const { id, rank } = await api("/posts", { name: S.slipLabel(sl, 40), legs: withProof(sl.legs), stake: sl.stake, odds: sl.placed?.odds ?? c?.am ?? null, caption: f.caption.value, topic: f.topic.value, showStake: f.showStake.checked });
+        dlg.close(); fresh(); ui.trending = null; S.posted(sl, id); proofDone(sl.legs);
         toast(rank?.price != null ? `Posted and ranked at ${fmtOdds(rank.price)}` : "Posted. Not ranked: see the post for why");
       } catch (x) { f.querySelector(".mn-err").textContent = x.message; f.querySelector('[type="submit"]').disabled = false; }
     };
@@ -463,7 +507,12 @@ window.PASocial = function (S) {
     if (d.soPfollow) return followFrom(d.soPfollow);
     if ("soMore" in d) return more();
   });
-  document.addEventListener("change", (e) => { if (e.target.name === "slip" && e.target.form?.id === "soNew") e.target.form.querySelector(".so-stake").hidden = !e.target.value; });
+  document.addEventListener("change", (e) => {
+    if (e.target.name !== "slip" || e.target.form?.id !== "soNew") return;
+    const f = e.target.form;
+    f.querySelector(".so-stake").hidden = !e.target.value;
+    mountProof(f.querySelector(".so-proof-box"), (S.slips?.() || []).find((x) => x.id === e.target.value));
+  });
   document.addEventListener("submit", (e) => { if (e.target.id === "soNew") { e.preventDefault(); return submitNew(e.target); } const f = e.target.closest("[data-so-cform]"); if (f) { e.preventDefault(); addComment(f.dataset.soCform, f); } });
   // signing in or out changes likes, "mine" and the Following tab
   // and unlocks or locks Social and the home page's live panel (in this tab too: account.js sends "pa-account")
